@@ -1,4 +1,4 @@
-/* Recipe Box - plain JavaScript, no build step. */
+/* Cremcipe - plain JavaScript, no build step. */
 (function () {
   'use strict';
 
@@ -148,7 +148,7 @@
     const pinField = (id, label, auto) => `<label class="field">${label}<input id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="${auto}" required></label>`;
     let body = '';
     if (a.mode === 'login') {
-      body = `<h1 class="center">Recipe Box</h1>${m}
+      body = `<h1 class="center app-name">Cremcipe</h1>${m}
         <form id="f-login" class="card">
           <label class="field">Username<input id="u" type="text" autocapitalize="none" autocomplete="username" value="${esc(a.username)}" required></label>
           ${pinField('p', 'PIN', 'current-password')}
@@ -226,7 +226,7 @@
   }
   function header() {
     return `<header class="topbar"><img class="logo" src="assets/logo.png" alt="" onerror="this.remove()">
-      <span class="title">${esc(CONFIG.APP_NAME || 'Recipe Box')}</span><span class="who">${esc(S.user.username)}${isAdmin() ? ' ★' : ''}</span></header>
+      <span class="title">${esc(CONFIG.APP_NAME || 'Cremcipe')}</span><span class="who">${esc(S.user.username)}${isAdmin() ? ' ★' : ''}</span></header>
       ${S.offline ? '<div class="offline">Offline - showing your saved recipes</div>' : ''}`;
   }
   function nav(name) {
