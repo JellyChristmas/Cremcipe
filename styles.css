@@ -183,3 +183,8 @@ button.x { background: none; border: 0; color: var(--danger); padding: 0 0 0 4px
   .topbar .logo { height: 34px; }
 }
 .alt-group { margin: 2px 0 6px; }
+
+.step-preview { background: var(--card); border: 2px dashed var(--teal); border-radius: 12px; padding: 8px 10px; margin: 6px 0 10px; }
+.step-preview ol.steps { margin: 6px 0 0; }
+.step-preview ol.steps li::marker { color: var(--teal); font-weight: 700; }
+.step-preview .ghost-step { color: var(--brown); opacity: .55; font-style: italic; }

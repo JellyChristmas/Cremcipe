@@ -164,6 +164,12 @@
     return s.trim();
   }
 
+  // One step per line; any numbers typed or pasted are removed because the app numbers the steps itself.
+  const cleanSteps = text => String(text || '').split('\n').map(s => s.trim().replace(/^(step\s*)?\d+\s*[.):\-]\s*/i, '').trim()).filter(Boolean);
+  const stepPreviewHtml = list => list.length
+    ? list.map(s => `<li>${esc(s)}</li>`).join('')
+    : '<li class="ghost-step">Type your first step here</li><li class="ghost-step">Press Enter for the next step</li><li class="ghost-step">Each new line is numbered for you</li>';
+
   // Lets the matching rules be tested outside a browser.
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') module.exports = { reqGroups, allMet, comboQualifies, guessName, groupOf, isPantry, SWAPS, TAX };
@@ -706,7 +712,9 @@
               <label class="check small"><input type="checkbox" data-f="ialt" ${g.alt ? 'checked' : ''}>Alt</label>
               <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div>${altPanel(g)}</div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
-          <label class="field" style="margin-top:10px">Directions (one step per line)<textarea data-f="dirs">${esc((s.directions || []).join('\n'))}</textarea></label>
+          <label class="field" style="margin-top:10px">Directions (one step per line, numbered for you)<textarea data-f="dirs" placeholder="Preheat the oven to 425F.&#10;Chop the vegetables.&#10;Roast for 35 minutes.">${esc((s.directions || []).join('\n'))}</textarea></label>
+          <div class="step-preview"><div class="small"><b>Steps preview</b> <span class="muted">- each new line is the next step</span></div>
+            <ol class="steps" data-preview>${stepPreviewHtml(s.directions || [])}</ol></div>
           ${e.sections.length > 1 ? `<button type="button" class="danger tiny" data-act="sec-rm" data-s="${si}">Remove section</button>` : ''}</div>`).join('')}
         <button type="button" class="ghost" data-act="sec-add">+ Add section</button>
         <label class="field" style="margin-top:12px">Notes<textarea data-f="notes">${esc(e.notes)}</textarea></label>
@@ -733,7 +741,7 @@
         alt: row.querySelector('[data-f="ialt"]').checked,
         alts: [...row.querySelectorAll('[data-alt]:checked')].map(x => x.dataset.alt)
       })),
-      directions: sec.querySelector('[data-f="dirs"]').value.split('\n').map(s => s.trim()).filter(Boolean)
+      directions: cleanSteps(sec.querySelector('[data-f="dirs"]').value)
     }));
   }
   async function saveEditor() {
@@ -793,6 +801,10 @@
     if (t.id === 'q') { S.q = t.value; document.getElementById('rlist').innerHTML = recipeCards(); }
     else if (t.id === 'fq') { S.fq = t.value; document.getElementById('fchips').innerHTML = fridgeChips(); }
     else if (t.id === 'ctitle' && S.draft) S.draft.title = t.value;
+    else if (t.dataset && t.dataset.f === 'dirs') {
+      const ol = t.closest('.sec').querySelector('[data-preview]');
+      if (ol) ol.innerHTML = stepPreviewHtml(cleanSteps(t.value));
+    }
   });
 
   document.addEventListener('change', e => {
