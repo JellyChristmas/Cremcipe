@@ -15,7 +15,8 @@
   --radius: 18px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { font-size: 13pt; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+/* Text scales with the screen: about 14px on small phones, up to 13pt (17.3px) on tablets and computers. */
+html { font-size: clamp(14px, 11px + 0.9vw, 17.33px); -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -167,3 +168,18 @@ button.x { background: none; border: 0; color: var(--danger); padding: 0 0 0 4px
 .nav button .ico { height: 28px; display: flex; align-items: center; justify-content: center; }
 .nico { width: 26px; height: 26px; object-fit: contain; }
 .nav button.on { background: var(--blush-soft); }
+
+.ing-row .row { flex-wrap: wrap; }
+.alt-panel { margin-top: 6px; padding: 8px; background: var(--butter-soft); border-radius: 12px; }
+
+@media (max-width: 480px) {
+  h1 { font-size: 1.3rem; } h2 { font-size: 1.1rem; } h3 { font-size: 1rem; }
+  main { padding: 12px 12px 20px; }
+  .card { padding: 12px; }
+  .sec { padding: 8px; }
+  button, .btn { padding: 7px 14px; }
+  .chip { font-size: .7rem; padding: 4px 10px; }
+  .topbar .title { font-size: 1.1rem; }
+  .topbar .logo { height: 34px; }
+}
+.alt-group { margin: 2px 0 6px; }

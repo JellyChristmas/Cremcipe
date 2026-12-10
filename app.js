@@ -14,6 +14,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').trim().toLowerCase();
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const disp = s => cap(s).replace(/ alt$/, ' Alt');
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
   const clone = o => JSON.parse(JSON.stringify(o));
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -24,7 +25,12 @@
   // Anything in the same family can stand in for the others (any tomato for a tomato, any flour for a flour...).
   const TAX = [
     ['tofu', 'Proteins', 'protein', 'p'], ['tempeh', 'Proteins', 'protein', 'p'], ['seitan', 'Proteins', 'protein', 'p'],
-    ['beef crumbles', 'Proteins', 'protein', 'p'], ['ground beef', 'Proteins', 'protein', 'm'], ['steak', 'Proteins', 'protein', 'm'],
+    ['beef alt', 'Proteins', 'protein', 'p'],
+    ['ground beef alt', 'Proteins', 'protein', 'p'], ['ground chicken alt', 'Proteins', 'protein', 'p'], ['ground turkey alt', 'Proteins', 'protein', 'p'],
+    ['ground pork alt', 'Proteins', 'protein', 'p'], ['chicken alt', 'Proteins', 'protein', 'p'], ['beef steak alt', 'Proteins', 'protein', 'p'],
+    ['sausage alt', 'Proteins', 'protein', 'p'], ['bacon alt', 'Proteins', 'protein', 'p'], ['shrimp alt', 'Proteins', 'protein', 'p'], ['fish alt', 'Proteins', 'protein', 'p'],
+    ['chorizo alt', 'Proteins', 'protein', 'p'], ['chorizo', 'Proteins', 'protein', 'm'],
+    ['ground chicken', 'Proteins', 'protein', 'm'], ['ground pork', 'Proteins', 'protein', 'm'], ['ground beef', 'Proteins', 'protein', 'm'], ['beef steak', 'Proteins', 'protein', 'm'], ['beef', 'Proteins', 'protein', 'm'],
     ['chicken', 'Proteins', 'protein', 'm'], ['ground turkey', 'Proteins', 'protein', 'm'], ['pork', 'Proteins', 'protein', 'm'],
     ['sausage', 'Proteins', 'protein', 'm'], ['bacon', 'Proteins', 'protein', 'm'], ['shrimp', 'Proteins', 'protein', 'm'],
     ['fish', 'Proteins', 'protein', 'm'], ['taco meat', 'Proteins', 'protein', 'm'],
@@ -92,7 +98,17 @@
     const e = { label: t[0], cat: t[1], group: t[2], flag: t[3] || '' };
     ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
   });
-  Object.keys(SWAPS).forEach(g => SWAPS[g].sort((a, b) => a.label.localeCompare(b.label)));
+  // Old names still work, so existing recipes keep matching.
+  ENTRY['beef crumbles'] = ENTRY['ground beef alt']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
+  const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
+  // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
+  const ANIMALS = ['bacon', 'beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
+  const animalOf = l => { for (const a of ANIMALS) if (l.includes(a)) return a; return l === 'taco meat' ? 'beef' : 'zzz'; };
+  const skey = l => { const e = ENTRY[l]; return e && e.group === 'protein' ? animalOf(l) + '|' + l : l; };
+  const scmp = (a, b) => skey(a).localeCompare(skey(b));
+  const MEATS = TAX.filter(x => x[3] === 'm').map(x => x[0]).sort();
+  const PLANTS = TAX.filter(x => x[3] === 'p').map(x => x[0]).sort();
+  Object.keys(SWAPS).forEach(g => SWAPS[g].sort((a, b) => scmp(a.label, b.label)));
   // Keyword fallbacks, in order. A single-item entry means "treat this as its own thing".
   const KW = [['onion powder'], ['garlic powder'], ['garlic salt'], ['tomato paste'], ['marinara', 'tomato sauce'], ['pasta sauce', 'tomato sauce'],
     ['tomato', 'tomato'], ['tortilla', 'tortilla'], ['flour', 'flour'], ['onion', 'onion'], ['shallot', 'onion'], ['bell pepper', 'bell pepper'],
@@ -428,16 +444,24 @@
 
   // ---- ingredient checklist (shared by recipes and combos)
   function swapUI(r, i) {
-    const g = groupOf(i.name || guessName(i.text)).group, opts = SWAPS[g];
-    if (!opts || opts.length < 2) return '';
+    const g = groupOf(i.name || guessName(i.text)).group;
+    const custom = i.alt && (i.alts || []).length ? i.alts.map(l => ENTRY[l]).filter(Boolean) : null;
+    const opts = custom || SWAPS[g];
+    if (!opts || (!custom && opts.length < 2)) return '';
     const key = r.id + '|' + i.id, cur = S.swaps[key] || '';
-    return `<select class="swap" data-swap="${esc(key)}" aria-label="Swap ingredient"><option value="">${cur ? 'Use original' : 'Swap ingredient'}</option>${opts.map(o =>
-      `<option value="${esc(o.label)}" ${cur === o.label ? 'selected' : ''}>${esc(cap(o.label))}${o.flag === 'm' ? ' (meat)' : ''}</option>`).join('')}</select>`;
+    const opt = o => `<option value="${esc(o.label)}" ${cur === o.label ? 'selected' : ''}>${esc(disp(o.label))}${o.flag === 'm' ? ' (meat)' : ''}</option>`;
+    let body;
+    if (opts.some(o => o.group === 'protein')) {
+      const by = {}; opts.forEach(o => (by[animalOf(o.label)] = by[animalOf(o.label)] || []).push(o));
+      body = Object.keys(by).sort((a, b) => (a === 'zzz') - (b === 'zzz') || a.localeCompare(b))
+        .map(a => `<optgroup label="${a === 'zzz' ? 'Other' : esc(cap(a))}">${by[a].sort((x, y) => x.label.localeCompare(y.label)).map(opt).join('')}</optgroup>`).join('');
+    } else body = opts.map(opt).join('');
+    return `<select class="swap" data-swap="${esc(key)}" aria-label="Swap ingredient"><option value="">${cur ? 'Use original' : 'Swap ingredient'}</option>${body}</select>`;
   }
   function ingList(r, sec) {
     return '<ul class="ing-list">' + (sec.ingredients || []).map(i => {
       const k = r.id + '|' + i.id, sw = S.swaps[k];
-      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(cap(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
+      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(disp(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
     }).join('') + '</ul>';
   }
   const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
@@ -487,17 +511,17 @@
     const q = norm(S.fq), items = fridgeItems().filter(i => !q || i.label.includes(q));
     if (!items.length) return '<p class="muted">Nothing matches that search.</p>';
     return FCATS.map(cat => {
-      const list = items.filter(i => i.cat === cat).sort((a, b) => a.label.localeCompare(b.label));
+      const list = items.filter(i => i.cat === cat).sort((a, b) => scmp(a.label, b.label));
       if (!list.length) return '';
       const sel = list.filter(i => S.fridge.has(i.label)).length;
       return `<details class="fcat" data-fcat="${esc(cat)}" ${(q || S.fopen.has(cat)) ? 'open' : ''}>
         <summary>${esc(cat)} <span class="muted small">${sel ? sel + ' selected' : list.length + ' items'}</span></summary>
-        <div class="chips">${list.map(i => `<button class="chip ${S.fridge.has(i.label) ? 'on' : ''}" data-act="fridge" data-v="${esc(i.label)}">${esc(cap(i.label))}</button>`).join('')}</div></details>`;
+        <div class="chips">${list.map(i => `<button class="chip ${S.fridge.has(i.label) ? 'on' : ''}" data-act="fridge" data-v="${esc(i.label)}">${esc(disp(i.label))}</button>`).join('')}</div></details>`;
     }).join('');
   }
   function selectedChips() {
     if (!S.fridge.size) return '';
-    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(cap(l))} ✕</button>`).join('')}</div>`;
+    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(disp(l))} ✕</button>`).join('')}</div>`;
   }
   function haveInfo() {
     const items = fridgeItems(), by = {}; items.forEach(i => { by[i.label] = i; });
@@ -648,6 +672,17 @@
     const knownSubs = [...new Set(S.recipes.flatMap(r => r.subcategories || []))].sort();
     const isHH = e.visibility === 'household';
     const pantry = g => isPantry(g.name || guessName(g.text));
+    const altChip = (g, l) => { const on = (g.alts || []).map(canon).includes(l); return `<label class="check chip ${on ? 'on' : ''}"><input type="checkbox" data-alt="${esc(l)}" ${MEATS.includes(l) ? 'data-meat="1"' : ''} ${on ? 'checked' : ''}> ${esc(disp(l))}</label>`; };
+    const altGroups = (g, list) => {
+      const by = {}; list.forEach(l => (by[animalOf(l)] = by[animalOf(l)] || []).push(l));
+      return Object.keys(by).sort((x, y) => (x === 'zzz') - (y === 'zzz') || x.localeCompare(y)).map(an =>
+        `<div class="alt-group"><div class="small muted">${an === 'zzz' ? 'Other' : esc(cap(an))}</div><div class="chips">${by[an].sort((x, y) => x.localeCompare(y)).map(l => altChip(g, l)).join('')}</div></div>`).join('');
+    };
+    const master = (g, kind, label, list) => { const on = list.every(l => (g.alts || []).map(canon).includes(l)); return `<label class="check chip ${on ? 'on' : ''}"><input type="checkbox" data-altmaster="${kind}" ${on ? 'checked' : ''}> <b>${label}</b></label>`; };
+    const altPanel = g => !g.alt ? '' : `<div class="alt-panel"><p class="muted small" style="margin:0 0 6px">Pick the alternatives people can swap this ingredient for.</p>
+      <div class="chips">${master(g, 'all', 'Any protein', [...MEATS, ...PLANTS])}${master(g, 'meat', 'Any meat', MEATS)}</div>
+      <div class="small" style="margin:8px 0 2px"><b>Meat</b></div>${altGroups(g, MEATS)}
+      <div class="small" style="margin:8px 0 2px"><b>Plant-based</b></div><div class="chips">${master(g, 'plant', 'Any plant-based', PLANTS)}</div>${altGroups(g, PLANTS)}</div>`;
     return `<p><button class="ghost tiny" data-act="edit-cancel">← Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
@@ -668,7 +703,8 @@
             <div class="row"><input type="text" data-f="iname" value="${esc(g.name)}" placeholder="Match name, e.g. onion" style="flex:1">
               ${pantry(g) ? '<span class="muted small">Assumed on hand</span>' : ''}
               <label class="check small ${adm && !pantry(g) ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required && !pantry(g) ? 'checked' : ''}>Required</label>
-              <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div></div>`).join('')}
+              <label class="check small"><input type="checkbox" data-f="ialt" ${g.alt ? 'checked' : ''}>Alt</label>
+              <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div>${altPanel(g)}</div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
           <label class="field" style="margin-top:10px">Directions (one step per line)<textarea data-f="dirs">${esc((s.directions || []).join('\n'))}</textarea></label>
           ${e.sections.length > 1 ? `<button type="button" class="danger tiny" data-act="sec-rm" data-s="${si}">Remove section</button>` : ''}</div>`).join('')}
@@ -693,7 +729,9 @@
       id: sec.dataset.id, title: sec.querySelector('[data-f="stitle"]').value,
       ingredients: [...sec.querySelectorAll('.ing-row')].map(row => ({
         id: row.dataset.id, text: row.querySelector('[data-f="itext"]').value, name: row.querySelector('[data-f="iname"]').value,
-        required: row.querySelector('[data-f="ireq"]').checked
+        required: row.querySelector('[data-f="ireq"]').checked,
+        alt: row.querySelector('[data-f="ialt"]').checked,
+        alts: [...row.querySelectorAll('[data-alt]:checked')].map(x => x.dataset.alt)
       })),
       directions: sec.querySelector('[data-f="dirs"]').value.split('\n').map(s => s.trim()).filter(Boolean)
     }));
@@ -705,7 +743,7 @@
     if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
       id: s.id, title: s.title.trim() || 'Main', directions: s.directions,
-      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)) }))
+      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)), alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
     }));
     const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
     const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
@@ -773,12 +811,32 @@
         p.section_id = r && r.sections.length === 1 ? r.sections[0].id : '';
       } else p.section_id = t.value;
       render();
+    } else if (d.altmaster !== undefined) {
+      const row = t.closest('.ing-row'), kind = d.altmaster;
+      row.querySelectorAll('[data-alt]').forEach(c => {
+        const isMeat = c.dataset.meat === '1';
+        if (kind === 'all' || (kind === 'meat' && isMeat) || (kind === 'plant' && !isMeat)) { c.checked = t.checked; c.closest('label').classList.toggle('on', t.checked); }
+      });
+      syncMasters(row);
+    } else if (d.alt !== undefined) {
+      t.closest('label').classList.toggle('on', t.checked); syncMasters(t.closest('.ing-row'));
+    } else if (d.f === 'ialt') {
+      collectEditor(); render();
     } else if (d.cat !== undefined) {
       t.closest('label').classList.toggle('on', t.checked);
     } else if (t.name === 'vis') {
       collectEditor(); render();
     }
   });
+
+  function syncMasters(row) {
+    row.querySelectorAll('[data-altmaster]').forEach(m => {
+      const k = m.dataset.altmaster;
+      const boxes = [...row.querySelectorAll('[data-alt]')].filter(c => k === 'all' || (k === 'meat') === (c.dataset.meat === '1'));
+      m.checked = boxes.length > 0 && boxes.every(c => c.checked);
+      m.closest('label').classList.toggle('on', m.checked);
+    });
+  }
 
   // remember which fridge categories are open (the toggle event does not bubble)
   document.addEventListener('toggle', e => {
