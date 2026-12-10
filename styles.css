@@ -40,7 +40,7 @@ img { max-width: 100%; }
 .topbar .title { font-size: 1.3rem; color: var(--teal); flex: 1; }
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
-  background: var(--butter-soft); border-top: 3px solid var(--teal);
+  background: var(--sky); border-top: 3px solid var(--teal);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .nav button {
@@ -163,3 +163,7 @@ details.fcat .chips { margin: 8px 0 2px; }
 .card.unread { background: var(--butter-soft); }
 .newtag { float: right; font-size: .6rem; background: var(--blush); border: 2px solid var(--teal); border-radius: 999px; padding: 1px 8px; }
 button.x { background: none; border: 0; color: var(--danger); padding: 0 0 0 4px; font-size: .8rem; }
+
+.nav button .ico { height: 28px; display: flex; align-items: center; justify-content: center; }
+.nico { width: 26px; height: 26px; object-fit: contain; }
+.nav button.on { background: var(--blush-soft); }

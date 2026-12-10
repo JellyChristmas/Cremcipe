@@ -5,6 +5,10 @@
   const CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Dessert', 'Drinks'];
   // Assumed to be in every kitchen, so they never block a "What's in the fridge?" match.
   const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil', 'water']);
+  // Plain salt, pepper, oils and water in any wording ("salt & pepper", "extra virgin olive oil", "ground black pepper").
+  // Garlic salt, cayenne pepper, bell peppers and so on are different ingredients and are NOT included.
+  const PANTRY_RE = /^((sea|kosher|table|fine|coarse|flaky|himalayan|ground|black|white|cracked|fresh|freshly|cracked)\s+)*(salt|pepper)(\s*(,|&|and|\/)\s*((sea|kosher|table|fine|coarse|ground|black|white|cracked|freshly|fresh)\s+)*(salt|pepper))?(\s+to taste)?$|(^|\s)oil$|^((filtered|tap|cold|warm|hot|boiling|ice)\s+)?water$/;
+  const isPantry = n => { n = norm(n); return PANTRY.has(n) || PANTRY_RE.test(n); };
 
   // ---------------------------------------------------------------- helpers
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,7 +127,7 @@
     const out = new Set();
     (sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
       const n = norm(i.name);
-      if (i.required && n && !PANTRY.has(n)) out.add(groupOf(n).group);
+      if (i.required && n && !isPantry(n)) out.add(groupOf(n).group);
     }));
     return out;
   }
@@ -146,7 +150,7 @@
 
   // Lets the matching rules be tested outside a browser.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') module.exports = { reqGroups, allMet, comboQualifies, guessName, groupOf, PANTRY, SWAPS, TAX };
+    if (typeof module !== 'undefined') module.exports = { reqGroups, allMet, comboQualifies, guessName, groupOf, isPantry, SWAPS, TAX };
     return;
   }
 
@@ -371,7 +375,9 @@
     const active = { recipe: 'recipes', edit: 'recipes', 'combo-new': 'combos' }[name] || name;
     const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos']];
     if (isAdmin()) tabs.push(['admin', '⭐', 'Admin']);
-    return `<nav class="nav">${tabs.map(t => `<button class="${active === t[0] ? 'on' : ''}" data-go="${t[0]}"><span class="ico">${t[1]}</span>${t[2]}</button>`).join('')}</nav>`;
+    // Uses assets/nav-<name>.png when present, and the emoji if the file is missing.
+    const ico = t => `<img class="nico" src="assets/nav-${t[0]}.png" alt="" onerror="this.replaceWith(document.createTextNode('${t[1]}'))">`;
+    return `<nav class="nav">${tabs.map(t => `<button class="${active === t[0] ? 'on' : ''}" data-go="${t[0]}"><span class="ico">${ico(t)}</span>${t[2]}</button>`).join('')}</nav>`;
   }
 
   // ----------------------------------------------------------------- views
@@ -431,7 +437,7 @@
   function ingList(r, sec) {
     return '<ul class="ing-list">' + (sec.ingredients || []).map(i => {
       const k = r.id + '|' + i.id, sw = S.swaps[k];
-      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(cap(sw))}</span>` : ''}${isAdmin() && i.required ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
+      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(cap(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
     }).join('') + '</ul>';
   }
   const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
@@ -471,7 +477,7 @@
     const items = TAX.map(t => ({ label: t[0], cat: t[1], group: t[2], flag: t[3] || '' }));
     const seen = new Set(items.map(i => i.label)), covered = new Set(items.map(i => i.group));
     S.recipes.forEach(r => (r.sections || []).forEach(s => (s.ingredients || []).forEach(i => {
-      const n = norm(i.name); if (!n || PANTRY.has(n) || seen.has(n)) return;
+      const n = norm(i.name); if (!n || isPantry(n) || seen.has(n)) return;
       const g = groupOf(n).group; if (g !== n && covered.has(g)) return;
       seen.add(n); items.push({ label: n, cat: guessCat(n), group: g, flag: '' });
     })));
@@ -641,6 +647,7 @@
     const inp = (f, label, val, ph) => `<label class="field">${label}<input type="text" data-f="${f}" value="${esc(val)}" ${ph ? `placeholder="${esc(ph)}"` : ''}></label>`;
     const knownSubs = [...new Set(S.recipes.flatMap(r => r.subcategories || []))].sort();
     const isHH = e.visibility === 'household';
+    const pantry = g => isPantry(g.name || guessName(g.text));
     return `<p><button class="ghost tiny" data-act="edit-cancel">← Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
@@ -659,7 +666,8 @@
           ${s.ingredients.map((g, gi) => `<div class="ing-row" data-id="${esc(g.id)}">
             <input type="text" data-f="itext" value="${esc(g.text)}" placeholder="Ingredient, e.g. 2 cups chopped onion">
             <div class="row"><input type="text" data-f="iname" value="${esc(g.name)}" placeholder="Match name, e.g. onion" style="flex:1">
-              <label class="check small ${adm ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required ? 'checked' : ''}>Required</label>
+              ${pantry(g) ? '<span class="muted small">Assumed on hand</span>' : ''}
+              <label class="check small ${adm && !pantry(g) ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required && !pantry(g) ? 'checked' : ''}>Required</label>
               <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div></div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
           <label class="field" style="margin-top:10px">Directions (one step per line)<textarea data-f="dirs">${esc((s.directions || []).join('\n'))}</textarea></label>
@@ -697,7 +705,7 @@
     if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
       id: s.id, title: s.title.trim() || 'Main', directions: s.directions,
-      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required }))
+      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)) }))
     }));
     const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
     const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
