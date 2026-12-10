@@ -1,7 +1,6 @@
 // Keeps the app opening even with a weak connection. Network first, saved copy as backup.
-const CACHE = 'cremcipe-v2';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'icons/icon-v2-192.png', 'icons/icon-v2-512.png', 'icons/apple-touch-icon-v2.png'];
+const CACHE = 'cremcipe-v4';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

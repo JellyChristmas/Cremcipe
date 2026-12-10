@@ -1,1 +1,1 @@
-Put logo.png and login.png here (exported from Figma). Optional.
+Put your own images here: logo.png, login.png, vote-up.png, vote-neutral.png, vote-heart.png.

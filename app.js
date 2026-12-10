@@ -1,51 +1,140 @@
-/* Cremcipe - plain JavaScript, no build step. */
+/* Crèmcipe - plain JavaScript, no build step. */
 (function () {
   'use strict';
 
   const CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Dessert', 'Drinks'];
   // Assumed to be in every kitchen, so they never block a "What's in the fridge?" match.
-  const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil']);
+  const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil', 'water']);
 
   // ---------------------------------------------------------------- helpers
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').trim().toLowerCase();
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
   const clone = o => JSON.parse(JSON.stringify(o));
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
 
+  // ------------------------------------------------ ingredient families
+  // [name, fridge category, family, flag]   flag: m = meat, p = plant protein
+  // Anything in the same family can stand in for the others (any tomato for a tomato, any flour for a flour...).
+  const TAX = [
+    ['tofu', 'Proteins', 'protein', 'p'], ['tempeh', 'Proteins', 'protein', 'p'], ['seitan', 'Proteins', 'protein', 'p'],
+    ['beef crumbles', 'Proteins', 'protein', 'p'], ['ground beef', 'Proteins', 'protein', 'm'], ['steak', 'Proteins', 'protein', 'm'],
+    ['chicken', 'Proteins', 'protein', 'm'], ['ground turkey', 'Proteins', 'protein', 'm'], ['pork', 'Proteins', 'protein', 'm'],
+    ['sausage', 'Proteins', 'protein', 'm'], ['bacon', 'Proteins', 'protein', 'm'], ['shrimp', 'Proteins', 'protein', 'm'],
+    ['fish', 'Proteins', 'protein', 'm'], ['taco meat', 'Proteins', 'protein', 'm'],
+    ['chickpeas', 'Proteins', 'beans'], ['black beans', 'Proteins', 'beans'], ['white beans', 'Proteins', 'beans'],
+    ['kidney beans', 'Proteins', 'beans'], ['pinto beans', 'Proteins', 'beans'],
+    ['red lentils', 'Proteins', 'lentils'], ['brown lentils', 'Proteins', 'lentils'], ['green lentils', 'Proteins', 'lentils'],
+    ['tomato', 'Vegetables', 'tomato'], ['heirloom tomato', 'Vegetables', 'tomato'], ['roma tomato', 'Vegetables', 'tomato'],
+    ['beefsteak tomato', 'Vegetables', 'tomato'], ['cherry tomato', 'Vegetables', 'tomato'], ['canned tomatoes', 'Vegetables', 'tomato'],
+    ['onion', 'Vegetables', 'onion'], ['yellow onion', 'Vegetables', 'onion'], ['red onion', 'Vegetables', 'onion'],
+    ['white onion', 'Vegetables', 'onion'], ['shallot', 'Vegetables', 'onion'], ['green onion', 'Vegetables', 'onion'],
+    ['garlic', 'Vegetables', 'garlic'], ['leek', 'Vegetables', 'leek'],
+    ['red bell pepper', 'Vegetables', 'bell pepper'], ['yellow bell pepper', 'Vegetables', 'bell pepper'],
+    ['green bell pepper', 'Vegetables', 'bell pepper'], ['orange bell pepper', 'Vegetables', 'bell pepper'],
+    ['jalapeño', 'Vegetables', 'hot pepper'], ['serrano pepper', 'Vegetables', 'hot pepper'], ['chili pepper', 'Vegetables', 'hot pepper'],
+    ['habanero', 'Vegetables', 'hot pepper'], ['poblano', 'Vegetables', 'hot pepper'],
+    ['eggplant', 'Vegetables', 'eggplant'], ['zucchini', 'Vegetables', 'summer squash'], ['yellow squash', 'Vegetables', 'summer squash'],
+    ['butternut squash', 'Vegetables', 'winter squash'], ['carrot', 'Vegetables', 'carrot'], ['celery', 'Vegetables', 'celery'],
+    ['russet potato', 'Vegetables', 'potato'], ['yellow potato', 'Vegetables', 'potato'], ['red potato', 'Vegetables', 'potato'],
+    ['sweet potato', 'Vegetables', 'sweet potato'], ['mushrooms', 'Vegetables', 'mushrooms'],
+    ['spinach', 'Vegetables', 'leafy greens'], ['kale', 'Vegetables', 'leafy greens'], ['arugula', 'Vegetables', 'leafy greens'],
+    ['lettuce', 'Vegetables', 'lettuce'], ['cabbage', 'Vegetables', 'cabbage'], ['broccoli', 'Vegetables', 'broccoli'],
+    ['cauliflower', 'Vegetables', 'cauliflower'], ['cucumber', 'Vegetables', 'cucumber'], ['corn', 'Vegetables', 'corn'], ['peas', 'Vegetables', 'peas'],
+    ['lemon', 'Fruits', 'citrus'], ['lime', 'Fruits', 'citrus'], ['orange', 'Fruits', 'citrus'],
+    ['apple', 'Fruits', 'apple'], ['banana', 'Fruits', 'banana'], ['avocado', 'Fruits', 'avocado'],
+    ['strawberries', 'Fruits', 'berries'], ['blueberries', 'Fruits', 'berries'], ['raspberries', 'Fruits', 'berries'], ['mango', 'Fruits', 'mango'],
+    ['eggs', 'Dairy & Eggs', 'eggs'],
+    ['butter', 'Dairy & Eggs', 'butter'], ['vegan butter', 'Dairy & Eggs', 'butter'],
+    ['milk', 'Dairy & Eggs', 'milk'], ['oat milk', 'Dairy & Eggs', 'milk'], ['almond milk', 'Dairy & Eggs', 'milk'],
+    ['soy milk', 'Dairy & Eggs', 'milk'], ['coconut milk', 'Dairy & Eggs', 'milk'],
+    ['heavy cream', 'Dairy & Eggs', 'cream'], ['coconut cream', 'Dairy & Eggs', 'cream'], ['half and half', 'Dairy & Eggs', 'cream'],
+    ['sour cream', 'Dairy & Eggs', 'sour cream'], ['yogurt', 'Dairy & Eggs', 'sour cream'],
+    ['cheddar cheese', 'Dairy & Eggs', 'cheese'], ['mozzarella', 'Dairy & Eggs', 'cheese'], ['pepper jack cheese', 'Dairy & Eggs', 'cheese'],
+    ['parmesan', 'Dairy & Eggs', 'cheese'], ['feta', 'Dairy & Eggs', 'cheese'], ['cotija', 'Dairy & Eggs', 'cheese'],
+    ['all purpose flour', 'Grains & Baking', 'flour'], ['bread flour', 'Grains & Baking', 'flour'], ['semolina flour', 'Grains & Baking', 'flour'],
+    ['whole wheat flour', 'Grains & Baking', 'flour'],
+    ['lasagna noodles', 'Grains & Baking', 'pasta'], ['spaghetti', 'Grains & Baking', 'pasta'], ['penne', 'Grains & Baking', 'pasta'],
+    ['pasta shells', 'Grains & Baking', 'pasta'], ['macaroni', 'Grains & Baking', 'pasta'],
+    ['white rice', 'Grains & Baking', 'rice'], ['brown rice', 'Grains & Baking', 'rice'], ['basmati rice', 'Grains & Baking', 'rice'],
+    ['bread', 'Grains & Baking', 'bread'], ['white bread', 'Grains & Baking', 'bread'], ['pita bread', 'Grains & Baking', 'bread'],
+    ['flour tortillas', 'Grains & Baking', 'tortilla'], ['corn tortillas', 'Grains & Baking', 'tortilla'],
+    ['sugar', 'Grains & Baking', 'sweetener'], ['vegan sugar', 'Grains & Baking', 'sweetener'], ['brown sugar', 'Grains & Baking', 'sweetener'],
+    ['honey', 'Grains & Baking', 'sweetener'], ['maple syrup', 'Grains & Baking', 'sweetener'],
+    ['instant yeast', 'Grains & Baking', 'yeast'], ['yeast', 'Grains & Baking', 'yeast'],
+    ['cornstarch', 'Grains & Baking', 'cornstarch'], ['baking powder', 'Grains & Baking', 'baking powder'], ['baking soda', 'Grains & Baking', 'baking soda'],
+    ['frozen fries', 'Grains & Baking', 'frozen fries'],
+    ['basil', 'Spices & Herbs', 'basil'], ['dried basil', 'Spices & Herbs', 'basil'], ['oregano', 'Spices & Herbs', 'oregano'],
+    ['thyme', 'Spices & Herbs', 'thyme'], ['parsley', 'Spices & Herbs', 'parsley'], ['cilantro', 'Spices & Herbs', 'cilantro'],
+    ['chives', 'Spices & Herbs', 'chives'], ['rosemary', 'Spices & Herbs', 'rosemary'], ['mint', 'Spices & Herbs', 'mint'],
+    ['cumin', 'Spices & Herbs', 'cumin'], ['paprika', 'Spices & Herbs', 'paprika'], ['chili powder', 'Spices & Herbs', 'chili powder'],
+    ['cayenne pepper', 'Spices & Herbs', 'cayenne pepper'], ['red pepper flakes', 'Spices & Herbs', 'red pepper flakes'],
+    ['garlic powder', 'Spices & Herbs', 'garlic powder'], ['onion powder', 'Spices & Herbs', 'onion powder'],
+    ['garlic salt', 'Spices & Herbs', 'garlic salt'], ['italian seasoning', 'Spices & Herbs', 'italian seasoning'],
+    ['taco seasoning', 'Spices & Herbs', 'taco seasoning'], ['coriander', 'Spices & Herbs', 'coriander'],
+    ['aleppo pepper', 'Spices & Herbs', 'aleppo pepper'], ['celery seed', 'Spices & Herbs', 'celery seed'],
+    ['turmeric', 'Spices & Herbs', 'turmeric'], ['cinnamon', 'Spices & Herbs', 'cinnamon'], ['curry powder', 'Spices & Herbs', 'curry powder'],
+    ['vegetable broth', 'Pantry & Other', 'broth'], ['chicken broth', 'Pantry & Other', 'broth'], ['vegetable bouillon', 'Pantry & Other', 'broth'],
+    ['tomato paste', 'Pantry & Other', 'tomato paste'],
+    ['marinara sauce', 'Pantry & Other', 'tomato sauce'], ['tomato sauce', 'Pantry & Other', 'tomato sauce'], ['pasta sauce', 'Pantry & Other', 'tomato sauce'],
+    ['mayonnaise', 'Pantry & Other', 'mayonnaise'], ['tahini', 'Pantry & Other', 'tahini'], ['pickled jalapeños', 'Pantry & Other', 'pickled jalapeños'],
+    ['soy sauce', 'Pantry & Other', 'soy sauce'], ['vinegar', 'Pantry & Other', 'vinegar'], ['green tea bag', 'Pantry & Other', 'green tea bag']
+  ];
+  const FCATS = ['Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs', 'Grains & Baking', 'Spices & Herbs', 'Pantry & Other'];
+  const ENTRY = {}; const SWAPS = {};
+  TAX.forEach(t => {
+    const e = { label: t[0], cat: t[1], group: t[2], flag: t[3] || '' };
+    ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
+  });
+  Object.keys(SWAPS).forEach(g => SWAPS[g].sort((a, b) => a.label.localeCompare(b.label)));
+  // Keyword fallbacks, in order. A single-item entry means "treat this as its own thing".
+  const KW = [['onion powder'], ['garlic powder'], ['garlic salt'], ['tomato paste'], ['marinara', 'tomato sauce'], ['pasta sauce', 'tomato sauce'],
+    ['tomato', 'tomato'], ['tortilla', 'tortilla'], ['flour', 'flour'], ['onion', 'onion'], ['shallot', 'onion'], ['bell pepper', 'bell pepper'],
+    ['pickled'], ['jalape', 'hot pepper'], ['serrano', 'hot pepper'], ['chili pepper', 'hot pepper'], ['squash', 'summer squash'],
+    ['zucchini', 'summer squash'], ['potato', 'potato'], ['cheese', 'cheese'], ['milk', 'milk'], ['cream', 'cream'], ['butter', 'butter'],
+    ['lentil', 'lentils'], ['beans', 'beans'], ['broth', 'broth'], ['stock', 'broth'], ['bouillon', 'broth'], ['noodle', 'pasta'],
+    ['pasta', 'pasta'], ['rice', 'rice'], ['bread', 'bread'], ['lemon', 'citrus'], ['lime', 'citrus'], ['sugar', 'sweetener'], ['yeast', 'yeast']
+  ].map(k => [new RegExp('(^|[^a-z])' + k[0]), k[1]]);
+  const groupCache = {};
+  function groupOf(name) {
+    const n = norm(name);
+    if (groupCache[n]) return groupCache[n];
+    let res;
+    if (ENTRY[n]) res = { group: ENTRY[n].group, entry: ENTRY[n] };
+    else {
+      res = { group: n, entry: null };
+      for (const k of KW) if (k[0].test(n)) { res = { group: k[1] || n, entry: null }; break; }
+    }
+    return (groupCache[n] = res);
+  }
+  function guessCat(n) {
+    if (/powder|seasoning|flakes|cumin|paprika|oregano|basil|thyme|parsley|cilantro|chive|coriander|cayenne|spice|herb|seed|salt/.test(n)) return 'Spices & Herbs';
+    if (/flour|sugar|yeast|bread|pasta|noodle|rice|fries|starch/.test(n)) return 'Grains & Baking';
+    if (/cheese|cream|milk|butter|egg|yogurt/.test(n)) return 'Dairy & Eggs';
+    if (/pepper|squash|potato|carrot|leek|onion|garlic|greens|cabbage|bean sprout/.test(n)) return 'Vegetables';
+    return 'Pantry & Other';
+  }
+
   // ------------------------------------------------------- matching logic
-  function reqNames(sections) {
+  // A recipe needs the *kind* of ingredient (a tomato), not the exact one (heirloom).
+  function reqGroups(sections) {
     const out = new Set();
     (sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
       const n = norm(i.name);
-      if (i.required && n && !PANTRY.has(n)) out.add(n);
+      if (i.required && n && !PANTRY.has(n)) out.add(groupOf(n).group);
     }));
     return out;
   }
   function allMet(req, have) {
     if (!req.size) return false;
-    for (const n of req) if (!have.has(n)) return false;
+    for (const g of req) if (!have.has(g)) return false;
     return true;
   }
   function comboQualifies(c) {
     const up = Number(c.up) || 0, heart = Number(c.heart) || 0;
     return up >= 3 || heart >= 2 || (up >= 1 && heart >= 1);
-  }
-  function resolveParts(c, recipes) {
-    const out = [];
-    for (const p of c.parts || []) {
-      const r = recipes.find(x => x.id === p.recipe_id);
-      const s = r && (r.sections || []).find(x => x.id === p.section_id);
-      if (!r || !s) return null;
-      out.push({ recipe: r, section: s });
-    }
-    return out;
-  }
-  function comboReq(c, recipes) {
-    const parts = resolveParts(c, recipes);
-    if (!parts) return new Set();
-    return reqNames(parts.map(p => p.section));
   }
   function guessName(text) {
     let s = norm(text).replace(/\(.*?\)/g, ' ').split(',')[0].replace(/[^a-z0-9À-ɏ\s\/.\-']/g, ' ');
@@ -57,16 +146,16 @@
 
   // Lets the matching rules be tested outside a browser.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') module.exports = { reqNames, allMet, comboQualifies, guessName, PANTRY };
+    if (typeof module !== 'undefined') module.exports = { reqGroups, allMet, comboQualifies, guessName, groupOf, PANTRY, SWAPS, TAX };
     return;
   }
 
   // ----------------------------------------------------------------- state
   const S = {
-    token: lsGet('rb_token'), user: null, recipes: [], combos: [], checks: new Set(), offline: false,
+    token: lsGet('rb_token'), user: null, recipes: [], combos: [], checks: new Set(), notifs: [], unread: 0, households: [], offline: false,
     auth: { mode: 'login', username: '', msg: null },
-    q: '', cat: 'All', sub: '', fridge: new Set(), fq: '',
-    draft: null, editor: null, editorKey: null, admin: null, adminLoading: false, lastRoute: null
+    q: '', cat: 'All', sub: '', diet: '', fridge: new Set(), fq: '', fopen: new Set(), swaps: {},
+    draft: null, editor: null, editorKey: null, admin: null, adminLoading: false, lastRoute: null, lastArg: null
   };
 
   // ------------------------------------------------------------------- API
@@ -93,13 +182,27 @@
     return data;
   }
   const T = () => ({ p_token: S.token });
+  const isAdmin = () => !!S.user && S.user.role === 'admin';
+  const myHouseholds = () => isAdmin() ? (S.households || []) : ((S.user && S.user.households) || []);
+  const canAdd = () => isAdmin() || ((S.user && S.user.households) || []).length > 0;
+  const canEdit = r => isAdmin() || (S.user && r.created_by === S.user.id);
 
+  function setNotifs(list) {
+    S.notifs = list || []; S.unread = S.notifs.filter(n => !n.read).length;
+    const bell = document.querySelector('.bell');
+    if (bell) {
+      const dot = bell.querySelector('.dot');
+      if (S.unread) { if (dot) dot.textContent = S.unread; else bell.insertAdjacentHTML('beforeend', `<span class="dot">${S.unread}</span>`); }
+      else if (dot) dot.remove();
+    }
+  }
   async function loadAll() {
     try {
-      const [recipes, combos, checks] = await Promise.all([
-        rpc('rb_get_recipes', T()), rpc('rb_get_combos', T()), rpc('rb_get_checks', T())
-      ]);
-      S.recipes = recipes || []; S.combos = combos || []; S.checks = new Set(checks || []);
+      const calls = [rpc('rb_get_recipes', T()), rpc('rb_get_combos', T()), rpc('rb_get_checks', T()), rpc('rb_get_notifications', T())];
+      if (isAdmin()) calls.push(rpc('rb_get_households', T()));
+      const [recipes, combos, checks, notifs, hh] = await Promise.all(calls);
+      S.recipes = recipes || []; S.combos = combos || []; S.checks = new Set(checks || []); S.households = hh || [];
+      setNotifs(notifs);
       S.offline = false;
       lsSet('rb_recipes', JSON.stringify(S.recipes));
     } catch (e) {
@@ -110,6 +213,26 @@
   }
   async function reloadRecipes() { S.recipes = await rpc('rb_get_recipes', T()); lsSet('rb_recipes', JSON.stringify(S.recipes)); }
   async function reloadCombos() { S.combos = await rpc('rb_get_combos', T()); }
+
+  // Quietly refresh in the background so admin changes show up on other devices.
+  function safeToRender() {
+    const r = route().name, a = document.activeElement;
+    if (r === 'edit' || r === 'combo-new') return false;
+    return !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  async function sync() {
+    if (!S.token || !S.user) return;
+    try {
+      const calls = [rpc('rb_me', T()), rpc('rb_get_recipes', T()), rpc('rb_get_combos', T()), rpc('rb_get_notifications', T())];
+      if (isAdmin()) calls.push(rpc('rb_get_households', T()));
+      const [me, recipes, combos, notifs, hh] = await Promise.all(calls);
+      const changed = JSON.stringify([me, recipes, combos, hh || []]) !== JSON.stringify([S.user, S.recipes, S.combos, S.households]);
+      S.user = me; S.recipes = recipes; S.combos = combos; S.households = hh || S.households;
+      lsSet('rb_recipes', JSON.stringify(recipes)); S.offline = false;
+      setNotifs(notifs);
+      if (changed && safeToRender()) render();
+    } catch (e) { if (e.auth) signOut(true); }
+  }
 
   // ----------------------------------------------------------------- toast
   function toast(msg) {
@@ -128,14 +251,16 @@
   async function startSession(res) {
     S.token = res.token; S.user = res.user;
     lsSet('rb_token', S.token); lsSet('rb_user', JSON.stringify(S.user));
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
     await loadAll();
-    S.fridge = new Set(); S.admin = null;
+    S.fridge = new Set(); S.admin = null; S.swaps = {};
     location.hash = '#/recipes';
     render();
   }
   async function signOut(expired) {
     if (S.token && !expired) { try { await rpc('rb_logout', T()); } catch (e) { /* ignore */ } }
-    S.token = null; S.user = null; lsSet('rb_token', null); lsSet('rb_user', null);
+    S.token = null; S.user = null; S.notifs = []; S.unread = 0; S.households = [];
+    lsSet('rb_token', null); lsSet('rb_user', null);
     S.auth = { mode: 'login', username: '', msg: expired ? { t: 'err', m: 'Please log in again.' } : null };
     location.hash = '';
     render();
@@ -148,8 +273,9 @@
     const pinField = (id, label, auto) => `<label class="field">${label}<input id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="${auto}" required></label>`;
     let body = '';
     if (a.mode === 'login') {
-      body = `<h1 class="center app-name">Cremcipe</h1>${m}
+      body = `<h1 class="center app-name">Crèmcipe</h1>${m}
         <form id="f-login" class="card">
+          <p class="small muted">Log in once on this device and it stays signed in.</p>
           <label class="field">Username<input id="u" type="text" autocapitalize="none" autocomplete="username" value="${esc(a.username)}" required></label>
           ${pinField('p', 'PIN', 'current-password')}
           <button class="btn" style="width:100%">Log in</button>
@@ -162,7 +288,7 @@
           <label class="field">Username (3-20 letters or numbers)<input id="u" type="text" autocapitalize="none" autocomplete="username" value="${esc(a.username)}" required></label>
           ${pinField('p', 'PIN (4-8 numbers)', 'new-password')}
           ${pinField('p2', 'Enter PIN again', 'new-password')}
-          <label class="check" style="margin-bottom:12px"><input type="checkbox" id="wantadmin"><span>I'd like admin access (an admin will review it)</span></label>
+          <p class="small muted">This device will stay signed in after you sign up. Other devices will ask for your username and PIN once.</p>
           <button class="btn" style="width:100%">Sign up</button>
         </form>
         <p class="center"><button class="ghost" data-act="auth" data-mode="login">Back to log in</button></p>`;
@@ -200,7 +326,7 @@
     if (id === 'f-signup') {
       if (!pinOk(v('p'))) throw new Error('PIN must be 4 to 8 numbers.');
       if (v('p') !== v('p2')) throw new Error("The two PINs don't match.");
-      const res = await rpc('rb_signup', { p_username: username, p_pin: v('p'), p_want_admin: document.getElementById('wantadmin').checked });
+      const res = await rpc('rb_signup', { p_username: username, p_pin: v('p'), p_want_admin: false });
       return startSession(res);
     }
     if (id === 'f-forgot') {
@@ -218,20 +344,32 @@
 
   // -------------------------------------------------------------- chrome
   const $app = document.getElementById('app');
-  const isAdmin = () => S.user && S.user.role === 'admin';
 
   function route() {
     const parts = location.hash.replace(/^#\/?/, '').split('/');
     return { name: parts[0] || 'recipes', arg: parts[1] };
   }
   function header() {
+    const u = S.user, hh = (u.households || []).map(h => esc(h.name)).join(', ');
+    const adminLine = u.role === 'admin' ? '' :
+      (u.admin_requested ? '<p class="msg ok small">Your admin request is waiting for review.</p>'
+        : '<button class="alt tiny" data-act="req-admin" style="width:100%">Request admin access</button>');
     return `<header class="topbar"><img class="logo" src="assets/logo.png" alt="" onerror="this.remove()">
-      <span class="title">${esc(CONFIG.APP_NAME || 'Cremcipe')}</span><span class="who">${esc(S.user.username)}${isAdmin() ? ' ★' : ''}</span></header>
+      <span class="title">${esc(CONFIG.APP_NAME || 'Crèmcipe')}</span>
+      <button class="bell" data-go="notifications" aria-label="Notifications">🔔${S.unread ? `<span class="dot">${S.unread}</span>` : ''}</button>
+      <div class="usermenu"><button class="who-btn" data-act="menu" aria-haspopup="true">${esc(u.username)} ▾</button>
+        <div class="dropdown hide" id="umenu">
+          <div class="dd-name">${esc(u.username)}</div>
+          <p style="margin:4px 0 8px"><span class="badge ${u.role === 'admin' ? 'good' : ''}">${u.role === 'admin' ? 'Admin' : 'Viewer'}</span></p>
+          <p class="small muted" style="margin:0 0 10px">${hh ? 'Household: ' + hh : 'No household yet'}</p>
+          ${adminLine}
+          <button class="ghost" data-act="logout" style="width:100%;margin-top:8px">Log out</button>
+        </div></div></header>
       ${S.offline ? '<div class="offline">Offline - showing your saved recipes</div>' : ''}`;
   }
   function nav(name) {
     const active = { recipe: 'recipes', edit: 'recipes', 'combo-new': 'combos' }[name] || name;
-    const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos'], ['profile', '🙂', 'Profile']];
+    const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos']];
     if (isAdmin()) tabs.push(['admin', '⭐', 'Admin']);
     return `<nav class="nav">${tabs.map(t => `<button class="${active === t[0] ? 'on' : ''}" data-go="${t[0]}"><span class="ico">${t[1]}</span>${t[2]}</button>`).join('')}</nav>`;
   }
@@ -250,13 +388,17 @@
     return S.recipes.filter(r => {
       if (S.cat !== 'All' && !(r.categories || []).includes(S.cat)) return false;
       if (S.sub && !(r.subcategories || []).includes(S.sub)) return false;
+      if (S.diet === 'vegan' && r.diet !== 'vegan') return false;
+      if (S.diet === 'vegetarian' && r.diet !== 'vegan' && r.diet !== 'vegetarian') return false;
       if (!q) return true;
       if (norm(r.name).includes(q)) return true;
       return (r.sections || []).some(s => (s.ingredients || []).some(i => norm(i.text).includes(q) || norm(i.name).includes(q)));
     });
   }
   function tags(r) {
-    return (r.categories || []).map(c => `<span class="tag">${esc(c)}</span>`).join(' ') +
+    return (r.diet ? `<span class="tag diet">${r.diet === 'vegan' ? 'Vegan' : 'Vegetarian'}</span> ` : '') +
+      (r.visibility === 'household' ? `<span class="tag house">Household${r.household_name ? ': ' + esc(r.household_name) : ''}</span> ` : '') +
+      (r.categories || []).map(c => `<span class="tag">${esc(c)}</span>`).join(' ') +
       ' ' + (r.subcategories || []).map(c => `<span class="tag sub">${esc(c)}</span>`).join(' ');
   }
   function recipeCards() {
@@ -270,34 +412,51 @@
   function catChips() {
     const subs = distinctSubs();
     return `<div class="chips">${['All', ...CATS].map(c => `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="cat" data-v="${c}">${c}</button>`).join('')}</div>
+      <div class="chips">${[['', 'Any diet'], ['vegetarian', 'Vegetarian'], ['vegan', 'Vegan']].map(d => `<button class="chip diet ${S.diet === d[0] ? 'on' : ''}" data-act="diet" data-v="${d[0]}">${d[1]}</button>`).join('')}</div>
       ${subs.length ? `<div class="chips">${subs.map(s => `<button class="chip sub ${S.sub === s ? 'on' : ''}" data-act="sub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}`;
   }
-  views.recipes = () => `<div class="row spread"><h1>Recipes</h1>${isAdmin() ? '<button class="alt" data-go="edit/new">+ New recipe</button>' : ''}</div>
+  views.recipes = () => `<div class="row spread"><h1>Recipes</h1>${canAdd() ? '<button class="alt" data-go="edit/new">+ New recipe</button>' : ''}</div>
+    ${!canAdd() ? '<div class="banner">Ask an admin to add you to a household, and then you can add your own recipes.</div>' : ''}
     <input type="search" id="q" placeholder="Search recipes or ingredients" value="${esc(S.q)}" style="margin-bottom:10px">
     <div id="catchips">${catChips()}</div><div id="rlist">${recipeCards()}</div>`;
 
   // ---- ingredient checklist (shared by recipes and combos)
+  function swapUI(r, i) {
+    const g = groupOf(i.name || guessName(i.text)).group, opts = SWAPS[g];
+    if (!opts || opts.length < 2) return '';
+    const key = r.id + '|' + i.id, cur = S.swaps[key] || '';
+    return `<select class="swap" data-swap="${esc(key)}" aria-label="Swap ingredient"><option value="">${cur ? 'Use original' : 'Swap ingredient'}</option>${opts.map(o =>
+      `<option value="${esc(o.label)}" ${cur === o.label ? 'selected' : ''}>${esc(cap(o.label))}${o.flag === 'm' ? ' (meat)' : ''}</option>`).join('')}</select>`;
+  }
   function ingList(r, sec) {
     return '<ul class="ing-list">' + (sec.ingredients || []).map(i => {
-      const k = r.id + '|' + i.id;
-      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${isAdmin() && i.required ? ' <span class="star">★ required</span>' : ''}</span></label></li>`;
+      const k = r.id + '|' + i.id, sw = S.swaps[k];
+      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(cap(sw))}</span>` : ''}${isAdmin() && i.required ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
     }).join('') + '</ul>';
   }
   const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
   const paras = t => String(t || '').split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+  function meatSwapUsed(r) {
+    return (r.sections || []).some(sec => (sec.ingredients || []).some(i => {
+      const sw = S.swaps[r.id + '|' + i.id]; return sw && ENTRY[sw] && ENTRY[sw].flag === 'm';
+    }));
+  }
 
   views.recipe = id => {
     const r = S.recipes.find(x => x.id === id);
     if (!r) return '<p class="empty">Recipe not found.</p><p class="center"><button data-go="recipes">Back</button></p>';
     const multi = (r.sections || []).length > 1;
     const meta = [r.servings && 'Serves ' + r.servings, r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time].filter(Boolean).map(esc).join(' · ');
+    const mine = canEdit(r);
+    const swapNote = r.diet && meatSwapUsed(r) ? `<div class="banner">With your meat swap, this recipe is no longer ${r.diet}.</div>` : '';
     return `<p><button class="ghost tiny" data-go="recipes">← All recipes</button></p>
       <h1>${esc(r.name)}</h1><div class="row">${tags(r)}</div>
       ${r.untested ? '<div class="banner"><b>Untested</b> - found elsewhere, not made yet.</div>' : ''}
-      ${meta ? `<p class="muted">${meta}</p>` : ''}${r.source ? `<p class="muted">Source: ${esc(r.source)}</p>` : ''}
-      ${isAdmin() ? `<div class="row" style="margin:8px 0"><button class="alt tiny" data-go="edit/${esc(r.id)}">Edit</button>
-        <button class="ghost tiny" data-act="toggle-untested" data-id="${esc(r.id)}">${r.untested ? 'Mark as tested' : 'Mark as untested'}</button>
+      ${meta ? `<p class="muted">${meta}</p>` : ''}${r.created_by_name && r.visibility === 'household' ? `<p class="muted">Added by ${esc(r.created_by_name)}</p>` : ''}
+      ${mine ? `<div class="row" style="margin:8px 0"><button class="alt tiny" data-go="edit/${esc(r.id)}">Edit</button>
+        ${isAdmin() ? `<button class="ghost tiny" data-act="toggle-untested" data-id="${esc(r.id)}">${r.untested ? 'Mark as tested' : 'Mark as untested'}</button>` : ''}
         <button class="danger tiny" data-act="delete-recipe" data-id="${esc(r.id)}">Delete</button></div>` : ''}
+      ${swapNote}
       <div class="row spread" style="margin-top:10px"><h2>Ingredients</h2>
         <button class="alt tiny" data-act="uncheck" data-prefixes="${esc(r.id)}|">Uncheck all</button></div>
       ${(r.sections || []).map(sec => `<div class="card">${multi ? `<h3>${esc(sec.title)}</h3>` : ''}${ingList(r, sec)}
@@ -308,53 +467,99 @@
   };
 
   // ---- What's in the fridge?
-  function fridgeNames() {
-    const set = new Set();
+  function fridgeItems() {
+    const items = TAX.map(t => ({ label: t[0], cat: t[1], group: t[2], flag: t[3] || '' }));
+    const seen = new Set(items.map(i => i.label)), covered = new Set(items.map(i => i.group));
     S.recipes.forEach(r => (r.sections || []).forEach(s => (s.ingredients || []).forEach(i => {
-      const n = norm(i.name); if (n && !PANTRY.has(n)) set.add(n);
+      const n = norm(i.name); if (!n || PANTRY.has(n) || seen.has(n)) return;
+      const g = groupOf(n).group; if (g !== n && covered.has(g)) return;
+      seen.add(n); items.push({ label: n, cat: guessCat(n), group: g, flag: '' });
     })));
-    return [...set].sort((a, b) => a.localeCompare(b));
+    return items;
   }
   function fridgeChips() {
-    const q = norm(S.fq);
-    const names = fridgeNames().filter(n => !q || n.includes(q));
-    if (!names.length) return '<p class="muted">Nothing matches that search.</p>';
-    return `<div class="chips">${names.map(n => `<button class="chip ${S.fridge.has(n) ? 'on' : ''}" data-act="fridge" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`;
+    const q = norm(S.fq), items = fridgeItems().filter(i => !q || i.label.includes(q));
+    if (!items.length) return '<p class="muted">Nothing matches that search.</p>';
+    return FCATS.map(cat => {
+      const list = items.filter(i => i.cat === cat).sort((a, b) => a.label.localeCompare(b.label));
+      if (!list.length) return '';
+      const sel = list.filter(i => S.fridge.has(i.label)).length;
+      return `<details class="fcat" data-fcat="${esc(cat)}" ${(q || S.fopen.has(cat)) ? 'open' : ''}>
+        <summary>${esc(cat)} <span class="muted small">${sel ? sel + ' selected' : list.length + ' items'}</span></summary>
+        <div class="chips">${list.map(i => `<button class="chip ${S.fridge.has(i.label) ? 'on' : ''}" data-act="fridge" data-v="${esc(i.label)}">${esc(cap(i.label))}</button>`).join('')}</div></details>`;
+    }).join('');
+  }
+  function selectedChips() {
+    if (!S.fridge.size) return '';
+    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(cap(l))} ✕</button>`).join('')}</div>`;
+  }
+  function haveInfo() {
+    const items = fridgeItems(), by = {}; items.forEach(i => { by[i.label] = i; });
+    const sel = [...S.fridge].map(l => by[l]).filter(Boolean);
+    return { groups: new Set(sel.map(i => i.group)), sel };
+  }
+  function needsMeatSwap(r, sel) {
+    if (!r.diet) return false;
+    const needsPlant = (r.sections || []).some(s => (s.ingredients || []).some(i =>
+      i.required && groupOf(i.name).group === 'protein' && groupOf(i.name).entry && groupOf(i.name).entry.flag === 'p'));
+    if (!needsPlant) return false;
+    const prot = sel.filter(i => i.group === 'protein');
+    return prot.length > 0 && prot.every(i => i.flag === 'm');
   }
   function fridgeResults() {
     if (!S.fridge.size) return '<p class="empty">Pick the ingredients you have, and matching recipes will show up here.</p>';
-    const have = S.fridge;
-    const recs = S.recipes.filter(r => allMet(reqNames(r.sections), have));
-    const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c, S.recipes) && allMet(comboReq(c, S.recipes), have));
+    const { groups, sel } = haveInfo();
+    const recs = S.recipes.filter(r => allMet(reqGroups(r.sections), groups));
+    const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c) && allMet(reqGroups(resolveParts(c).map(p => p.section)), groups));
     let html = '';
-    if (recs.length) html += `<h2>You can make</h2>` + recs.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div></div>`).join('');
+    if (recs.length) html += `<h2>You can make</h2>` + recs.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
+      ${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}</div>`).join('');
     if (combos.length) html += `<h2>Community combos</h2>` + combos.map(c => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
-      <div class="muted">${resolveParts(c, S.recipes).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
+      <div class="muted">${resolveParts(c).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
       <span class="badge good">Crowd favorite</span></div>`).join('');
     if (!html) {
-      const anyReq = S.recipes.some(r => reqNames(r.sections).size);
+      const anyReq = S.recipes.some(r => reqGroups(r.sections).size);
       html = `<p class="empty">No full matches yet. A recipe is suggested only when you have all of its required ingredients.${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;
     }
     return html;
   }
   views.fridge = () => `<h1>What's in the fridge?</h1>
-    <p class="muted">Salt, pepper and oil are assumed to be on hand.</p>
+    <p class="muted">Salt, pepper, oil and water are assumed to be on hand. Any kind counts: a recipe that needs a tomato is happy with any tomato.</p>
     <input type="search" id="fq" placeholder="Search ingredients" value="${esc(S.fq)}" style="margin-bottom:10px">
     <div class="row spread" style="margin-bottom:6px"><span class="muted" id="fcount">${S.fridge.size} selected</span><button class="ghost tiny" data-act="fridge-clear">Clear</button></div>
+    <div id="fsel">${selectedChips()}</div>
     <div id="fchips">${fridgeChips()}</div><div id="fresults">${fridgeResults()}</div>`;
+  function refreshFridge(chips) {
+    if (chips) document.getElementById('fchips').innerHTML = fridgeChips();
+    document.getElementById('fsel').innerHTML = selectedChips();
+    document.getElementById('fresults').innerHTML = fridgeResults();
+    document.getElementById('fcount').textContent = S.fridge.size + ' selected';
+  }
 
   // ---- combos
+  function resolveParts(c) {
+    const out = [];
+    for (const p of c.parts || []) {
+      const r = S.recipes.find(x => x.id === p.recipe_id);
+      const s = r && (r.sections || []).find(x => x.id === p.section_id);
+      if (!r || !s) return null;
+      out.push({ recipe: r, section: s });
+    }
+    return out;
+  }
+  const VOTE = { up: ['vote-up.png', '👍', 'Thumbs up'], heart: ['vote-heart.png', '❤️', 'Heart'], neutral: ['vote-neutral.png', '😐', 'Neutral'] };
+  const vico = v => `<img class="vico" src="assets/${VOTE[v][0]}" alt="" onerror="this.replaceWith(document.createTextNode('${VOTE[v][1]}'))">`;
   function voteBtns(c) {
-    const b = (v, ico, n) => `<button class="vote ${c.my_vote === v ? 'on' : ''}" data-act="vote" data-id="${esc(c.id)}" data-v="${v}">${ico} ${n}</button>`;
-    return `<div class="votes">${b('up', '👍', c.up)}${b('heart', '❤️', c.heart)}${b('neutral', '😐', c.neutral)}</div>`;
+    const b = (v, n) => `<button class="vote ${c.my_vote === v ? 'on' : ''}" data-act="vote" data-id="${esc(c.id)}" data-v="${v}" aria-label="${VOTE[v][2]}">${vico(v)} ${n}</button>`;
+    return `<div class="votes">${b('up', c.up)}${b('heart', c.heart)}${b('neutral', c.neutral)}</div>`;
   }
   views.combos = () => {
-    const list = S.combos.map(c => ({ c, parts: resolveParts(c, S.recipes) })).filter(x => x.parts);
+    const list = S.combos.map(c => ({ c, parts: resolveParts(c) })).filter(x => x.parts);
     return `<div class="row spread"><h1>Combos</h1><button class="alt" data-act="combo-new">+ New combo</button></div>
-      <p class="muted">Mix sections from different recipes, like the sauce from one and the filling from another. 3 👍, 2 ❤️, or 1 👍 + 1 ❤️ makes a combo show up in "What's in the fridge?".</p>
+      <p class="muted">Mix sections from different recipes, like the sauce from one and the filling from another. 3 thumbs up, 2 hearts, or 1 of each makes a combo show up in "What's in the fridge?".</p>
       ${list.length ? list.map(({ c, parts }) => {
         const q = comboQualifies(c);
-        return `<div class="card"><h3>${esc(c.title)}</h3><div class="muted">by ${esc(c.created_by || 'someone')}</div>
+        return `<div class="card"><h3>${esc(c.title)}</h3><div class="rec-by">Recommended by <b>${esc(c.created_by || 'someone')}</b></div>
           <div style="margin:6px 0">${parts.map(p => `<span class="tag">${esc(p.recipe.name)} - ${esc(p.section.title)}</span>`).join(' ')}</div>
           ${c.promoted_recipe_id ? '<span class="badge good">Now a full recipe</span>' : (q ? '<span class="badge good">Suggested in the fridge finder</span>' : '')}
           ${voteBtns(c)}
@@ -383,19 +588,21 @@
   }
   views['combo-new'] = () => { if (!S.draft) S.draft = { title: '', parts: [{ recipe_id: '', section_id: '' }, { recipe_id: '', section_id: '' }] }; return draftHtml(); };
 
-  // ---- profile
-  views.profile = () => {
-    const u = S.user;
-    return `<h1>Profile</h1><div class="card"><h2>${esc(u.username)}</h2>
-      <p><span class="badge ${u.role === 'admin' ? 'good' : ''}">${u.role === 'admin' ? 'Admin' : 'Viewer'}</span></p>
-      ${u.role !== 'admin' ? (u.admin_requested ? '<p class="msg ok">Your admin request is waiting for review.</p>' : '<p class="small">Want to add and edit recipes?</p><button class="alt" data-act="req-admin">Request admin access</button>') : '<p class="small">You can add and edit recipes and review combos.</p>'}
-      <p style="margin-top:14px"><button class="ghost" data-act="logout">Log out</button></p></div>`;
+  // ---- notifications
+  views.notifications = () => {
+    const when = t => { try { return new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return ''; } };
+    return `<h1>Notifications</h1>${S.notifs.length ? S.notifs.map(n => `<div class="card ${n.link ? 'tap' : ''} ${n.read ? '' : 'unread'}" ${n.link ? `data-go="${esc(n.link)}"` : ''}>
+      ${n.read ? '' : '<span class="newtag">New</span>'}<div>${esc(n.message)}</div><div class="muted small">${esc(when(n.created_at))}</div></div>`).join('')
+      : '<p class="empty">Nothing yet.</p>'}`;
   };
 
   // ---- admin
   async function loadAdmin() {
     S.adminLoading = true;
-    try { S.admin = await rpc('rb_admin_overview', T()); } catch (e) { toast(e.message); S.admin = []; }
+    try {
+      const [users, hh] = await Promise.all([rpc('rb_admin_overview', T()), rpc('rb_get_households', T())]);
+      S.admin = users; S.households = hh;
+    } catch (e) { toast(e.message); S.admin = []; }
     S.adminLoading = false;
     if (route().name === 'admin') render();
   }
@@ -404,38 +611,55 @@
     if (S.admin === null) return '<p class="empty">Loading...</p>';
     const reqA = S.admin.filter(u => u.admin_requested), reqR = S.admin.filter(u => u.reset_requested);
     const row = (u, btns) => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><b>${esc(u.username)}</b><span class="row">${btns}</span></div>`;
+    const hh = S.households || [], inHH = {};
+    hh.forEach(h => h.members.forEach(m => { (inHH[m.id] = inHH[m.id] || []).push(h.name); }));
     return `<h1>Admin</h1>
+      <div class="card"><h2>Households</h2>
+        <div class="row" style="flex-wrap:nowrap"><input type="text" id="hhname" placeholder="New household name" maxlength="40"><button data-act="hh-create">Create</button></div>
+        ${hh.length ? hh.map(h => {
+          const free = S.admin.filter(u => !h.members.some(m => m.id === u.id));
+          return `<div class="sec" style="margin-top:12px"><div class="row spread"><b>${esc(h.name)}</b><button class="danger tiny" data-act="hh-del" data-id="${esc(h.id)}">Delete</button></div>
+            <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)} <button class="x" data-act="hh-rm" data-h="${esc(h.id)}" data-u="${esc(m.id)}" aria-label="Remove ${esc(m.username)}">✕</button></span>`).join('') : '<span class="muted small">No members yet.</span>'}</div>
+            ${free.length ? `<div class="row" style="flex-wrap:nowrap"><select id="add-${esc(h.id)}">${free.map(u => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('')}</select><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button></div>` : ''}</div>`;
+        }).join('') : '<p class="muted">No households yet. Create one above, then add people to it.</p>'}</div>
       <div class="card"><h2>Admin requests</h2>${reqA.length ? reqA.map(u => row(u, `<button class="tiny" data-act="adm-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="adm-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}</div>
       <div class="card"><h2>PIN reset requests</h2>${reqR.length ? reqR.map(u => row(u, `<button class="tiny" data-act="reset-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="reset-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}
         <p class="muted small">After approval, that person is asked for a new PIN (twice) at their next log in.</p></div>
-      <div class="card"><h2>Everyone</h2>${S.admin.map(u => row(u, `<span class="muted small">${u.role}${u.must_reset ? ' · reset pending' : ''}</span>
+      <div class="card"><h2>Everyone</h2>${S.admin.map(u => row(u, `<span class="muted small">${u.role}${inHH[u.id] ? ' · ' + esc(inHH[u.id].join(', ')) : ' · no household'}${u.must_reset ? ' · reset pending' : ''}</span>
         <button class="ghost tiny" data-act="role" data-id="${esc(u.id)}" data-role="${u.role === 'admin' ? 'viewer' : 'admin'}">Make ${u.role === 'admin' ? 'viewer' : 'admin'}</button>`)).join('')}</div>`;
   };
 
-  // ---- recipe editor (admins)
+  // ---- recipe editor
   function blankRecipe() {
-    return { name: '', categories: [], subcategories: [], untested: false, servings: '', prep_time: '', cook_time: '', source: '', notes: '', nutrition: '',
+    const hh = myHouseholds();
+    return { name: '', categories: [], subcategories: [], untested: false, diet: '', servings: '', prep_time: '', cook_time: '', source: '', notes: '', nutrition: '',
+      visibility: isAdmin() || !hh.length ? 'world' : 'household', household_id: hh.length ? hh[0].id : '',
       sections: [{ id: 's' + uid(), title: 'Main', ingredients: [{ id: 'i' + uid(), text: '', name: '', required: false }], directions: [] }] };
   }
   function editorHtml() {
-    const e = S.editor;
+    const e = S.editor, adm = isAdmin(), hh = myHouseholds();
     const inp = (f, label, val, ph) => `<label class="field">${label}<input type="text" data-f="${f}" value="${esc(val)}" ${ph ? `placeholder="${esc(ph)}"` : ''}></label>`;
     const knownSubs = [...new Set(S.recipes.flatMap(r => r.subcategories || []))].sort();
+    const isHH = e.visibility === 'household';
     return `<p><button class="ghost tiny" data-act="edit-cancel">← Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
+        <div class="field">Who can see this recipe?</div>
+        <label class="check" style="margin-bottom:6px"><input type="radio" name="vis" value="world" ${isHH ? '' : 'checked'}><span>World view (every household)</span></label>
+        <label class="check" style="margin-bottom:8px"><input type="radio" name="vis" value="household" ${isHH ? 'checked' : ''} ${hh.length ? '' : 'disabled'}><span>Keep it in the Household</span></label>
+        <label class="field ${isHH ? '' : 'hide'}">Household<select data-f="hh">${hh.map(h => `<option value="${esc(h.id)}" ${e.household_id === h.id ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select></label>
         <div class="field">Categories (pick any)</div><div class="chips">${CATS.map(c => `<label class="check chip ${e.categories.includes(c) ? 'on' : ''}"><input type="checkbox" data-cat="${c}" ${e.categories.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div>
         ${inp('subs', 'Subcategories (optional, separate with commas)', (e.subcategories || []).join(', '), knownSubs.length ? 'e.g. ' + knownSubs.slice(0, 4).join(', ') : 'e.g. Soup, Salad')}
-        <label class="check" style="margin:0 0 12px"><input type="checkbox" data-f="untested" ${e.untested ? 'checked' : ''}><span><b>Untested</b> (found elsewhere, not made yet)</span></label>
+        <label class="field">Diet tag<select data-f="diet"><option value="">None</option><option value="vegetarian" ${e.diet === 'vegetarian' ? 'selected' : ''}>Vegetarian</option><option value="vegan" ${e.diet === 'vegan' ? 'selected' : ''}>Vegan</option></select></label>
+        <label class="check ${adm ? '' : 'hide'}" style="margin:0 0 12px"><input type="checkbox" data-f="untested" ${e.untested ? 'checked' : ''}><span><b>Untested</b> (found elsewhere, not made yet)</span></label>
         <div class="row"><div style="flex:1">${inp('servings', 'Servings', e.servings)}</div><div style="flex:1">${inp('prep_time', 'Prep time', e.prep_time)}</div><div style="flex:1">${inp('cook_time', 'Cook time', e.cook_time)}</div></div>
-        ${inp('source', 'Source (website, TikTok, family...)', e.source)}
-        <h2>Sections</h2><p class="muted small">Use sections for parts made separately (filling, sauce, pasta...). Tick <b>Required</b> on the ingredients that must be on hand for the fridge finder.</p>
+        <h2>Sections</h2><p class="muted small">Use sections for parts made separately (filling, sauce, pasta...).${adm ? ' Tick <b>Required</b> on the ingredients that must be on hand for the fridge finder.' : ''}</p>
         ${e.sections.map((s, si) => `<div class="sec" data-id="${esc(s.id)}">
           <label class="field">Section name<input type="text" data-f="stitle" value="${esc(s.title)}"></label>
           ${s.ingredients.map((g, gi) => `<div class="ing-row" data-id="${esc(g.id)}">
             <input type="text" data-f="itext" value="${esc(g.text)}" placeholder="Ingredient, e.g. 2 cups chopped onion">
             <div class="row"><input type="text" data-f="iname" value="${esc(g.name)}" placeholder="Match name, e.g. onion" style="flex:1">
-              <label class="check small"><input type="checkbox" data-f="ireq" ${g.required ? 'checked' : ''}>Required</label>
+              <label class="check small ${adm ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required ? 'checked' : ''}>Required</label>
               <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div></div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
           <label class="field" style="margin-top:10px">Directions (one step per line)<textarea data-f="dirs">${esc((s.directions || []).join('\n'))}</textarea></label>
@@ -450,11 +674,13 @@
     const f = document.getElementById('edit'); if (!f || !S.editor) return;
     const g = k => (f.querySelector(`:scope > [data-f="${k}"], :scope > label > [data-f="${k}"], :scope > .row [data-f="${k}"]`) || {}).value || '';
     const e = S.editor;
-    e.name = g('name'); e.servings = g('servings'); e.prep_time = g('prep_time'); e.cook_time = g('cook_time'); e.source = g('source');
-    e.notes = g('notes'); e.nutrition = g('nutrition');
+    e.name = g('name'); e.servings = g('servings'); e.prep_time = g('prep_time'); e.cook_time = g('cook_time');
+    e.notes = g('notes'); e.nutrition = g('nutrition'); e.diet = g('diet');
     e.subcategories = g('subs').split(',').map(s => s.trim()).filter(Boolean);
     e.untested = f.querySelector(':scope > label > [data-f="untested"]').checked;
     e.categories = [...f.querySelectorAll('[data-cat]:checked')].map(x => x.dataset.cat);
+    const vis = f.querySelector('input[name="vis"]:checked'); e.visibility = vis ? vis.value : 'world';
+    const hh = g('hh'); if (hh) e.household_id = hh;
     e.sections = [...f.querySelectorAll('.sec')].map(sec => ({
       id: sec.dataset.id, title: sec.querySelector('[data-f="stitle"]').value,
       ingredients: [...sec.querySelectorAll('.ing-row')].map(row => ({
@@ -468,11 +694,13 @@
     collectEditor();
     const e = S.editor;
     if (!e.name.trim()) throw new Error('Give the recipe a name.');
+    if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
       id: s.id, title: s.title.trim() || 'Main', directions: s.directions,
       ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required }))
     }));
-    const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: Object.assign({}, e, { name: e.name.trim(), sections }) });
+    const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
+    const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
     await reloadRecipes();
     S.editorKey = null; S.editor = null;
     toast('Saved!');
@@ -483,12 +711,14 @@
   function render() {
     if (!S.user) return renderAuth();
     const r = route();
+    if (r.name === 'profile') { location.hash = '#/recipes'; return; }
     if (r.name === 'admin' && S.lastRoute !== 'admin') S.admin = null;
     if (r.name === 'edit' && S.editorKey !== r.arg) {
+      if (!canAdd()) { location.hash = '#/recipes'; return; }
       const rec = r.arg === 'new' ? null : S.recipes.find(x => x.id === r.arg);
       S.editor = rec ? clone(rec) : blankRecipe(); S.editorKey = r.arg;
-      ['servings', 'prep_time', 'cook_time', 'source', 'notes', 'nutrition'].forEach(k => { if (S.editor[k] == null) S.editor[k] = ''; });
-      if (!isAdmin()) { location.hash = '#/recipes'; return; }
+      ['servings', 'prep_time', 'cook_time', 'source', 'notes', 'nutrition', 'diet'].forEach(k => { if (S.editor[k] == null) S.editor[k] = ''; });
+      if (!S.editor.visibility) S.editor.visibility = 'world';
     }
     const keepScroll = S.lastRoute === r.name && S.lastArg === r.arg;
     const y = window.scrollY;
@@ -496,11 +726,14 @@
     const view = views[r.name] || views.recipes;
     $app.innerHTML = header() + '<main>' + view(r.arg) + '</main>' + nav(r.name);
     if (r.name === 'admin' && S.admin === null && !S.adminLoading) loadAdmin();
+    if (r.name === 'notifications' && S.unread) {
+      rpc('rb_mark_notifications_read', T()).catch(() => {});
+      S.notifs = S.notifs.map(n => Object.assign({}, n, { read: true })); setNotifs(S.notifs);
+    }
     window.scrollTo(0, keepScroll ? y : 0);
   }
 
   // --------------------------------------------------------------- events
-  // Auth forms show errors inside the form instead of a toast
   async function authGuard(fn) { try { await fn(); } catch (e) { S.auth.msg = { t: 'err', m: e.message }; renderAuth(); } }
   document.addEventListener('submit', e => {
     e.preventDefault();
@@ -517,41 +750,54 @@
   });
 
   document.addEventListener('change', e => {
-    const t = e.target;
-    if (t.dataset && t.dataset.key) {
-      const k = t.dataset.key, on = t.checked;
+    const t = e.target, d = t.dataset || {};
+    if (d.key) {
+      const k = d.key, on = t.checked;
       on ? S.checks.add(k) : S.checks.delete(k);
       guard(() => rpc('rb_set_check', { p_token: S.token, p_key: k, p_checked: on }));
-    } else if (t.dataset && t.dataset.part !== undefined && S.draft) {
-      const p = S.draft.parts[Number(t.dataset.part)];
-      if (t.dataset.k === 'recipe') {
+    } else if (d.swap) {
+      if (t.value) S.swaps[d.swap] = t.value; else delete S.swaps[d.swap];
+      render();
+    } else if (d.part !== undefined && S.draft) {
+      const p = S.draft.parts[Number(d.part)];
+      if (d.k === 'recipe') {
         p.recipe_id = t.value; const r = S.recipes.find(x => x.id === t.value);
         p.section_id = r && r.sections.length === 1 ? r.sections[0].id : '';
       } else p.section_id = t.value;
       render();
-    } else if (t.dataset && t.dataset.cat !== undefined) {
+    } else if (d.cat !== undefined) {
       t.closest('label').classList.toggle('on', t.checked);
+    } else if (t.name === 'vis') {
+      collectEditor(); render();
     }
   });
 
+  // remember which fridge categories are open (the toggle event does not bubble)
+  document.addEventListener('toggle', e => {
+    const el = e.target;
+    if (el.classList && el.classList.contains('fcat')) { el.open ? S.fopen.add(el.dataset.fcat) : S.fopen.delete(el.dataset.fcat); }
+  }, true);
+
   document.addEventListener('click', e => {
+    if (!e.target.closest('.usermenu')) { const m = document.getElementById('umenu'); if (m) m.classList.add('hide'); }
     const goEl = e.target.closest('[data-go]');
     const actEl = e.target.closest('[data-act]');
     if (actEl) { e.preventDefault(); return handleAct(actEl); }
     if (goEl) { const to = goEl.dataset.go; if (location.hash === '#/' + to) render(); else location.hash = '#/' + to; }
   });
 
+  // no pinch-zoom
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
+
   function handleAct(el) {
     const d = el.dataset, act = d.act;
     switch (act) {
+      case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
       case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
+      case 'diet': S.diet = d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'sub': S.sub = S.sub === d.v ? '' : d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
-      case 'fridge': {
-        S.fridge.has(d.v) ? S.fridge.delete(d.v) : S.fridge.add(d.v);
-        document.getElementById('fchips').innerHTML = fridgeChips(); document.getElementById('fresults').innerHTML = fridgeResults();
-        document.getElementById('fcount').textContent = S.fridge.size + ' selected'; return;
-      }
+      case 'fridge': S.fridge.has(d.v) ? S.fridge.delete(d.v) : S.fridge.add(d.v); return refreshFridge(true);
       case 'fridge-clear': S.fridge = new Set(); S.fq = ''; return render();
       case 'uncheck': return guard(async () => {
         const prefixes = d.prefixes.split(',').filter(Boolean);
@@ -597,6 +843,22 @@
       case 'adm-yes': case 'adm-no': return guard(async () => { await rpc('rb_admin_resolve_admin', { p_token: S.token, p_user_id: d.id, p_approve: act === 'adm-yes' }); await loadAdmin(); });
       case 'reset-yes': case 'reset-no': return guard(async () => { await rpc('rb_admin_resolve_reset', { p_token: S.token, p_user_id: d.id, p_approve: act === 'reset-yes' }); await loadAdmin(); });
       case 'role': return guard(async () => { await rpc('rb_admin_set_role', { p_token: S.token, p_user_id: d.id, p_role: d.role }); await loadAdmin(); });
+      case 'hh-create': return guard(async () => {
+        const name = (document.getElementById('hhname') || {}).value || '';
+        await rpc('rb_create_household', { p_token: S.token, p_name: name }); toast('Household created'); await loadAdmin();
+      });
+      case 'hh-del': return guard(async () => {
+        if (!confirm('Delete this household? Its private recipes will then only be visible to admins and whoever added them.')) return;
+        await rpc('rb_delete_household', { p_token: S.token, p_id: d.id }); await loadAdmin();
+      });
+      case 'hh-add': return guard(async () => {
+        const u = (document.getElementById('add-' + d.id) || {}).value;
+        if (!u) return;
+        await rpc('rb_add_to_household', { p_token: S.token, p_household_id: d.id, p_user_id: u }); toast('Added'); await loadAdmin();
+      });
+      case 'hh-rm': return guard(async () => {
+        await rpc('rb_remove_from_household', { p_token: S.token, p_household_id: d.h, p_user_id: d.u }); await loadAdmin();
+      });
       // editor structure changes: save what was typed first, then change, then redraw
       case 'ing-add': collectEditor(); S.editor.sections[Number(d.s)].ingredients.push({ id: 'i' + uid(), text: '', name: '', required: false }); return render();
       case 'ing-rm': collectEditor(); S.editor.sections[Number(d.s)].ingredients.splice(Number(d.i), 1); return render();
@@ -607,6 +869,8 @@
   }
 
   window.addEventListener('hashchange', render);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  setInterval(() => { if (!document.hidden) sync(); }, 60000);
 
   // ------------------------------------------------------------------ start
   async function init() {
@@ -623,6 +887,5 @@
     }
     render();
   }
-
   init();
 })();
