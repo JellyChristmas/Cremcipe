@@ -15,6 +15,12 @@
   const norm = s => String(s || '').trim().toLowerCase();
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const disp = s => cap(s).replace(/ alt$/, ' Alt');
+  // Menu icons (assets/nav-<name>.png, emoji if the file is missing). Used in the bottom menu and next to page titles.
+  const NAVEMOJI = { recipes: '📖', fridge: '🧊', combos: '🥣', admin: '⭐' };
+  const navImg = (name, cls) => `<img class="${cls}" src="assets/nav-${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${NAVEMOJI[name]}</span>'">`;
+  // Small icons you can replace with your own files: assets/bell.png, close.png, back.png, arrow-down.png, star.png (emoji/symbol if missing).
+  const ic = (name, fb) => `<img class="ic ic-${name}" src="assets/${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${fb}</span>'">`;
+  const pageH = (name, text) => `<h1 class="page-h">${navImg(name, 'hico')}<span>${text}</span></h1>`;
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
   const clone = o => JSON.parse(JSON.stringify(o));
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -24,19 +30,19 @@
   // [name, fridge category, family, flag]   flag: m = meat, p = plant protein
   // Anything in the same family can stand in for the others (any tomato for a tomato, any flour for a flour...).
   const TAX = [
-    ['tofu', 'Proteins', 'protein', 'p'], ['tempeh', 'Proteins', 'protein', 'p'], ['seitan', 'Proteins', 'protein', 'p'],
-    ['beef alt', 'Proteins', 'protein', 'p'],
-    ['ground beef alt', 'Proteins', 'protein', 'p'], ['ground chicken alt', 'Proteins', 'protein', 'p'], ['ground turkey alt', 'Proteins', 'protein', 'p'],
-    ['ground pork alt', 'Proteins', 'protein', 'p'], ['chicken alt', 'Proteins', 'protein', 'p'], ['beef steak alt', 'Proteins', 'protein', 'p'],
-    ['sausage alt', 'Proteins', 'protein', 'p'], ['bacon alt', 'Proteins', 'protein', 'p'], ['shrimp alt', 'Proteins', 'protein', 'p'], ['fish alt', 'Proteins', 'protein', 'p'],
-    ['chorizo alt', 'Proteins', 'protein', 'p'], ['chorizo', 'Proteins', 'protein', 'm'],
-    ['ground chicken', 'Proteins', 'protein', 'm'], ['ground pork', 'Proteins', 'protein', 'm'], ['ground beef', 'Proteins', 'protein', 'm'], ['beef steak', 'Proteins', 'protein', 'm'], ['beef', 'Proteins', 'protein', 'm'],
-    ['chicken', 'Proteins', 'protein', 'm'], ['ground turkey', 'Proteins', 'protein', 'm'], ['pork', 'Proteins', 'protein', 'm'],
-    ['sausage', 'Proteins', 'protein', 'm'], ['bacon', 'Proteins', 'protein', 'm'], ['shrimp', 'Proteins', 'protein', 'm'],
-    ['fish', 'Proteins', 'protein', 'm'], ['taco meat', 'Proteins', 'protein', 'm'],
-    ['chickpeas', 'Proteins', 'beans'], ['black beans', 'Proteins', 'beans'], ['white beans', 'Proteins', 'beans'],
-    ['kidney beans', 'Proteins', 'beans'], ['pinto beans', 'Proteins', 'beans'],
-    ['red lentils', 'Proteins', 'lentils'], ['brown lentils', 'Proteins', 'lentils'], ['green lentils', 'Proteins', 'lentils'],
+    ['tofu', 'Plant-Based Proteins', 'protein', 'p'], ['tempeh', 'Plant-Based Proteins', 'protein', 'p'], ['seitan', 'Plant-Based Proteins', 'protein', 'p'],
+    ['beef alt', 'Plant-Based Proteins', 'protein', 'p'],
+    ['ground chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['ground turkey alt', 'Plant-Based Proteins', 'protein', 'p'],
+    ['ground pork alt', 'Plant-Based Proteins', 'protein', 'p'], ['chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['beef steak alt', 'Plant-Based Proteins', 'protein', 'p'],
+    ['sausage alt', 'Plant-Based Proteins', 'protein', 'p'], ['bacon alt', 'Plant-Based Proteins', 'protein', 'p'], ['shrimp alt', 'Plant-Based Proteins', 'protein', 'p'], ['fish alt', 'Plant-Based Proteins', 'protein', 'p'],
+    ['chorizo alt', 'Plant-Based Proteins', 'protein', 'p'], ['chorizo', 'Animal Proteins', 'protein', 'm'],
+    ['ground chicken', 'Animal Proteins', 'protein', 'm'], ['ground pork', 'Animal Proteins', 'protein', 'm'], ['ground beef', 'Animal Proteins', 'protein', 'm'], ['beef steak', 'Animal Proteins', 'protein', 'm'], ['beef', 'Animal Proteins', 'protein', 'm'],
+    ['chicken', 'Animal Proteins', 'protein', 'm'], ['ground turkey', 'Animal Proteins', 'protein', 'm'], ['pork', 'Animal Proteins', 'protein', 'm'],
+    ['sausage', 'Animal Proteins', 'protein', 'm'], ['bacon', 'Animal Proteins', 'protein', 'm'], ['shrimp', 'Animal Proteins', 'protein', 'm'],
+    ['fish', 'Animal Proteins', 'protein', 'm'], ['taco meat', 'Animal Proteins', 'protein', 'm'],
+    ['chickpeas', 'Plant-Based Proteins', 'legumes'], ['black beans', 'Plant-Based Proteins', 'legumes'], ['white beans', 'Plant-Based Proteins', 'legumes'],
+    ['kidney beans', 'Plant-Based Proteins', 'legumes'], ['pinto beans', 'Plant-Based Proteins', 'legumes'],
+    ['red lentils', 'Plant-Based Proteins', 'legumes'], ['brown lentils', 'Plant-Based Proteins', 'legumes'], ['green lentils', 'Plant-Based Proteins', 'legumes'],
     ['tomato', 'Vegetables', 'tomato'], ['heirloom tomato', 'Vegetables', 'tomato'], ['roma tomato', 'Vegetables', 'tomato'],
     ['beefsteak tomato', 'Vegetables', 'tomato'], ['cherry tomato', 'Vegetables', 'tomato'], ['canned tomatoes', 'Vegetables', 'tomato'],
     ['onion', 'Vegetables', 'onion'], ['yellow onion', 'Vegetables', 'onion'], ['red onion', 'Vegetables', 'onion'],
@@ -52,7 +58,7 @@
     ['sweet potato', 'Vegetables', 'sweet potato'], ['mushrooms', 'Vegetables', 'mushrooms'],
     ['spinach', 'Vegetables', 'leafy greens'], ['kale', 'Vegetables', 'leafy greens'], ['arugula', 'Vegetables', 'leafy greens'],
     ['lettuce', 'Vegetables', 'lettuce'], ['cabbage', 'Vegetables', 'cabbage'], ['broccoli', 'Vegetables', 'broccoli'],
-    ['cauliflower', 'Vegetables', 'cauliflower'], ['cucumber', 'Vegetables', 'cucumber'], ['corn', 'Vegetables', 'corn'], ['peas', 'Vegetables', 'peas'],
+    ['cauliflower', 'Vegetables', 'cauliflower'], ['cucumber', 'Vegetables', 'cucumber'], ['corn', 'Vegetables', 'corn'], ['peas', 'Vegetables', 'peas'], ['green beans', 'Vegetables', 'green beans'],
     ['lemon', 'Fruits', 'citrus'], ['lime', 'Fruits', 'citrus'], ['orange', 'Fruits', 'citrus'],
     ['apple', 'Fruits', 'apple'], ['banana', 'Fruits', 'banana'], ['avocado', 'Fruits', 'avocado'],
     ['strawberries', 'Fruits', 'berries'], ['blueberries', 'Fruits', 'berries'], ['raspberries', 'Fruits', 'berries'], ['mango', 'Fruits', 'mango'],
@@ -92,14 +98,14 @@
     ['mayonnaise', 'Pantry & Other', 'mayonnaise'], ['tahini', 'Pantry & Other', 'tahini'], ['pickled jalapeños', 'Pantry & Other', 'pickled jalapeños'],
     ['soy sauce', 'Pantry & Other', 'soy sauce'], ['vinegar', 'Pantry & Other', 'vinegar'], ['green tea bag', 'Pantry & Other', 'green tea bag']
   ];
-  const FCATS = ['Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs', 'Grains & Baking', 'Spices & Herbs', 'Pantry & Other'];
+  const FCATS = ['Animal Proteins', 'Plant-Based Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs', 'Grains & Baking', 'Pantry & Other', 'Spices & Herbs'];
   const ENTRY = {}; const SWAPS = {};
   TAX.forEach(t => {
     const e = { label: t[0], cat: t[1], group: t[2], flag: t[3] || '' };
     ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
   });
   // Old names still work, so existing recipes keep matching.
-  ENTRY['beef crumbles'] = ENTRY['ground beef alt']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
+  ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['ground beef alt'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
   const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
   // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
   const ANIMALS = ['bacon', 'beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
@@ -114,7 +120,7 @@
     ['tomato', 'tomato'], ['tortilla', 'tortilla'], ['flour', 'flour'], ['onion', 'onion'], ['shallot', 'onion'], ['bell pepper', 'bell pepper'],
     ['pickled'], ['jalape', 'hot pepper'], ['serrano', 'hot pepper'], ['chili pepper', 'hot pepper'], ['squash', 'summer squash'],
     ['zucchini', 'summer squash'], ['potato', 'potato'], ['cheese', 'cheese'], ['milk', 'milk'], ['cream', 'cream'], ['butter', 'butter'],
-    ['lentil', 'lentils'], ['beans', 'beans'], ['broth', 'broth'], ['stock', 'broth'], ['bouillon', 'broth'], ['noodle', 'pasta'],
+    ['lentil', 'legumes'], ['chickpea', 'legumes'], ['beans', 'legumes'], ['broth', 'broth'], ['stock', 'broth'], ['bouillon', 'broth'], ['noodle', 'pasta'],
     ['pasta', 'pasta'], ['rice', 'rice'], ['bread', 'bread'], ['lemon', 'citrus'], ['lime', 'citrus'], ['sugar', 'sweetener'], ['yeast', 'yeast']
   ].map(k => [new RegExp('(^|[^a-z])' + k[0]), k[1]]);
   const groupCache = {};
@@ -131,11 +137,17 @@
   }
   function guessCat(n) {
     if (/powder|seasoning|flakes|cumin|paprika|oregano|basil|thyme|parsley|cilantro|chive|coriander|cayenne|spice|herb|seed|salt/.test(n)) return 'Spices & Herbs';
+    if (/broth|stock|bouillon|sauce|paste|oil|vinegar|extract|juice|water|tea/.test(n)) return 'Pantry & Other';
+    if (/beef|chicken|pork|turkey|sausage|bacon|shrimp|fish|steak|chorizo|lamb|meat/.test(n)) return 'Animal Proteins';
+    if (/tofu|tempeh|seitan|bean|lentil|chickpea/.test(n)) return 'Plant-Based Proteins';
     if (/flour|sugar|yeast|bread|pasta|noodle|rice|fries|starch/.test(n)) return 'Grains & Baking';
     if (/cheese|cream|milk|butter|egg|yogurt/.test(n)) return 'Dairy & Eggs';
-    if (/pepper|squash|potato|carrot|leek|onion|garlic|greens|cabbage|bean sprout/.test(n)) return 'Vegetables';
+    if (/pepper|squash|potato|carrot|leek|onion|garlic|greens|cabbage|tomato|zucchini|eggplant/.test(n)) return 'Vegetables';
     return 'Pantry & Other';
   }
+  const GROUPCAT = {}; TAX.forEach(x => { if (!GROUPCAT[x[2]]) GROUPCAT[x[2]] = x[1]; });
+  const catOf = name => { const n = norm(name), g = groupOf(n); return g.entry ? g.entry.cat : (GROUPCAT[g.group] || guessCat(n)); };
+
 
   // ------------------------------------------------------- matching logic
   // A recipe needs the *kind* of ingredient (a tomato), not the exact one (heirloom).
@@ -164,15 +176,45 @@
     return s.trim();
   }
 
+  // Spices and herbs never block a fridge match; they are listed as "You need: ..." instead.
+  function reqSplit(sections) {
+    const core = new Set(), spices = [];
+    (sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
+      const n = norm(i.name); if (!i.required || !n || isPantry(n)) return;
+      const g = groupOf(n).group;
+      if (catOf(n) === 'Spices & Herbs') spices.push({ n, g }); else core.add(g);
+    }));
+    return { core, spices };
+  }
+  function fridgeMatch(sections, have) {
+    const { core, spices } = reqSplit(sections);
+    if (!core.size) return null;
+    for (const g of core) if (!have.has(g)) return null;
+    return { missing: [...new Set(spices.filter(s => !have.has(s.g)).map(s => s.n))] };
+  }
+
   // One step per line; any numbers typed or pasted are removed because the app numbers the steps itself.
   const cleanSteps = text => String(text || '').split('\n').map(s => s.trim().replace(/^(step\s*)?\d+\s*[.):\-]\s*/i, '').trim()).filter(Boolean);
-  const stepPreviewHtml = list => list.length
-    ? list.map(s => `<li>${esc(s)}</li>`).join('')
-    : '<li class="ghost-step">Type your first step here</li><li class="ghost-step">Press Enter for the next step</li><li class="ghost-step">Each new line is numbered for you</li>';
+  // The steps box shows its numbers while you type: Enter starts the next numbered line.
+  const STEP_PREFIX = /^\s*(step\s*)?\d+\s*[.):\-]\s*/i;
+  function renumber(ta) {
+    const pos = ta.selectionStart, lines = ta.value.split('\n');
+    let start = 0, li = 0;
+    for (let i = 0; i < lines.length; i++) { li = i; if (pos <= start + lines[i].length) break; start += lines[i].length + 1; }
+    const col = pos - start, m = lines[li].match(STEP_PREFIX), oldLen = m ? m[0].length : 0;
+    const out = lines.map((l, i) => (i + 1) + '. ' + l.replace(STEP_PREFIX, ''));
+    const joined = out.join('\n');
+    if (joined === ta.value) return;
+    let newStart = 0; for (let i = 0; i < li; i++) newStart += out[i].length + 1;
+    ta.value = joined;
+    const np = newStart + String(li + 1).length + 2 + Math.max(0, col - oldLen);
+    ta.setSelectionRange(np, np);
+  }
+  const numberedSteps = list => (list || []).map((s, i) => (i + 1) + '. ' + s).join('\n');
 
   // Lets the matching rules be tested outside a browser.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') module.exports = { reqGroups, allMet, comboQualifies, guessName, groupOf, isPantry, SWAPS, TAX };
+    if (typeof module !== 'undefined') module.exports = { reqGroups, reqSplit, fridgeMatch, catOf, allMet, comboQualifies, guessName, groupOf, isPantry, SWAPS, TAX, FCATS };
     return;
   }
 
@@ -380,10 +422,10 @@
     const adminLine = u.role === 'admin' ? '' :
       (u.admin_requested ? '<p class="msg ok small">Your admin request is waiting for review.</p>'
         : '<button class="alt tiny" data-act="req-admin" style="width:100%">Request admin access</button>');
-    return `<header class="topbar"><img class="logo" src="assets/logo.png" alt="" onerror="this.remove()">
+    return `<header class="topbar"><img class="logo" src="assets/logo-transparent.png" alt="" onerror="this.remove()">
       <span class="title">${esc(CONFIG.APP_NAME || 'Crèmcipe')}</span>
-      <button class="bell" data-go="notifications" aria-label="Notifications">🔔${S.unread ? `<span class="dot">${S.unread}</span>` : ''}</button>
-      <div class="usermenu"><button class="who-btn" data-act="menu" aria-haspopup="true">${esc(u.username)} ▾</button>
+      <button class="bell" data-go="notifications" aria-label="Notifications">${ic('bell', '🔔')}${S.unread ? `<span class="dot">${S.unread}</span>` : ''}</button>
+      <div class="usermenu"><button class="who-btn" data-act="menu" aria-haspopup="true">${esc(u.username)} ${ic('arrow-down', '▾')}</button>
         <div class="dropdown hide" id="umenu">
           <div class="dd-name">${esc(u.username)}</div>
           <p style="margin:4px 0 8px"><span class="badge ${u.role === 'admin' ? 'good' : ''}">${u.role === 'admin' ? 'Admin' : 'Viewer'}</span></p>
@@ -398,7 +440,7 @@
     const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos']];
     if (isAdmin()) tabs.push(['admin', '⭐', 'Admin']);
     // Uses assets/nav-<name>.png when present, and the emoji if the file is missing.
-    const ico = t => `<img class="nico" src="assets/nav-${t[0]}.png" alt="" onerror="this.replaceWith(document.createTextNode('${t[1]}'))">`;
+    const ico = t => navImg(t[0], 'nico');
     return `<nav class="nav">${tabs.map(t => `<button class="${active === t[0] ? 'on' : ''}" data-go="${t[0]}"><span class="ico">${ico(t)}</span>${t[2]}</button>`).join('')}</nav>`;
   }
 
@@ -443,7 +485,14 @@
       <div class="chips">${[['', 'Any diet'], ['vegetarian', 'Vegetarian'], ['vegan', 'Vegan']].map(d => `<button class="chip diet ${S.diet === d[0] ? 'on' : ''}" data-act="diet" data-v="${d[0]}">${d[1]}</button>`).join('')}</div>
       ${subs.length ? `<div class="chips">${subs.map(s => `<button class="chip sub ${S.sub === s ? 'on' : ''}" data-act="sub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}`;
   }
-  views.recipes = () => `<div class="row spread"><h1>Recipes</h1>${canAdd() ? '<button class="alt" data-go="edit/new">+ New recipe</button>' : ''}</div>
+  const subImg = () => {
+    if (!S.sub) return '';
+    const b = S.sub.toLowerCase().replace(/[^a-z]/g, '');
+    const alt = b.replace(/sandwich/, 'sandwhich');
+    const c = [...new Set([b, b + 's', b.replace(/s$/, ''), alt, alt + 's'])].map(x => 'assets/' + x + '.png');
+    return `<img class="subimg" src="${c[0]}" data-c="${c.slice(1).join('|')}" alt="" onerror="var n=(this.dataset.c||'').split('|').filter(Boolean);if(n.length){this.src=n.shift();this.dataset.c=n.join('|')}else this.remove()">`;
+  };
+  views.recipes = () => `<div class="row spread">${pageH('recipes', 'Recipes')}<span id="subimg">${subImg()}</span>${canAdd() ? '<button class="alt" data-go="edit/new">+ New recipe</button>' : ''}</div>
     ${!canAdd() ? '<div class="banner">Ask an admin to add you to a household, and then you can add your own recipes.</div>' : ''}
     <input type="search" id="q" placeholder="Search recipes or ingredients" value="${esc(S.q)}" style="margin-bottom:10px">
     <div id="catchips">${catChips()}</div><div id="rlist">${recipeCards()}</div>`;
@@ -451,7 +500,7 @@
   // ---- ingredient checklist (shared by recipes and combos)
   function swapUI(r, i) {
     const g = groupOf(i.name || guessName(i.text)).group;
-    const custom = i.alt && (i.alts || []).length ? i.alts.map(l => ENTRY[l]).filter(Boolean) : null;
+    const custom = i.alt && (i.alts || []).length ? [...new Set(i.alts.map(canon))].map(l => ENTRY[l]).filter(Boolean) : null;
     const opts = custom || SWAPS[g];
     if (!opts || (!custom && opts.length < 2)) return '';
     const key = r.id + '|' + i.id, cur = S.swaps[key] || '';
@@ -464,11 +513,18 @@
     } else body = opts.map(opt).join('');
     return `<select class="swap" data-swap="${esc(key)}" aria-label="Swap ingredient"><option value="">${cur ? 'Use original' : 'Swap ingredient'}</option>${body}</select>`;
   }
+  // Ingredients can be typed in any order; the recipe page groups them by category, spices and herbs last.
   function ingList(r, sec) {
-    return '<ul class="ing-list">' + (sec.ingredients || []).map(i => {
+    const items = (sec.ingredients || []).map((i, idx) => ({ i, idx, c: FCATS.indexOf(catOf(i.name || guessName(i.text))) }));
+    items.sort((x, y) => (x.c - y.c) || (x.idx - y.idx));
+    const many = new Set(items.map(x => x.c)).size > 1;
+    let html = '<ul class="ing-list">', last = null;
+    items.forEach(({ i, c }) => {
+      if (many && c !== last) { html += `<li class="ing-cat">${esc(FCATS[c] || 'Other')}</li>`; last = c; }
       const k = r.id + '|' + i.id, sw = S.swaps[k];
-      return `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(disp(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ' <span class="star">★ required</span>' : ''}</span></label>${swapUI(r, i)}</li>`;
-    }).join('') + '</ul>';
+      html += `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(disp(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ` <span class="star">${ic('star', '★')} required</span>` : ''}</span></label>${swapUI(r, i)}</li>`;
+    });
+    return html + '</ul>';
   }
   const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
   const paras = t => String(t || '').split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
@@ -485,7 +541,7 @@
     const meta = [r.servings && 'Serves ' + r.servings, r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time].filter(Boolean).map(esc).join(' · ');
     const mine = canEdit(r);
     const swapNote = r.diet && meatSwapUsed(r) ? `<div class="banner">With your meat swap, this recipe is no longer ${r.diet}.</div>` : '';
-    return `<p><button class="ghost tiny" data-go="recipes">← All recipes</button></p>
+    return `<p><button class="ghost tiny" data-go="recipes">${ic('back', '←')} All recipes</button></p>
       <h1>${esc(r.name)}</h1><div class="row">${tags(r)}</div>
       ${r.untested ? '<div class="banner"><b>Untested</b> - found elsewhere, not made yet.</div>' : ''}
       ${meta ? `<p class="muted">${meta}</p>` : ''}${r.created_by_name && r.visibility === 'household' ? `<p class="muted">Added by ${esc(r.created_by_name)}</p>` : ''}
@@ -527,7 +583,7 @@
   }
   function selectedChips() {
     if (!S.fridge.size) return '';
-    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(disp(l))} ✕</button>`).join('')}</div>`;
+    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(disp(l))} ${ic('close', '✕')}</button>`).join('')}</div>`;
   }
   function haveInfo() {
     const items = fridgeItems(), by = {}; items.forEach(i => { by[i.label] = i; });
@@ -545,21 +601,24 @@
   function fridgeResults() {
     if (!S.fridge.size) return '<p class="empty">Pick the ingredients you have, and matching recipes will show up here.</p>';
     const { groups, sel } = haveInfo();
-    const recs = S.recipes.filter(r => allMet(reqGroups(r.sections), groups));
-    const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c) && allMet(reqGroups(resolveParts(c).map(p => p.section)), groups));
+    const need = m => m.missing.length ? `<p class="need"><b>You need:</b> ${m.missing.map(x => esc(disp(x))).join(', ')}</p>` : '';
+    const recs = S.recipes.map(r => ({ r, m: fridgeMatch(r.sections, groups) })).filter(x => x.m)
+      .sort((x, y) => x.m.missing.length - y.m.missing.length || x.r.name.localeCompare(y.r.name));
+    const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c))
+      .map(c => ({ c, m: fridgeMatch(resolveParts(c).map(p => p.section), groups) })).filter(x => x.m);
     let html = '';
-    if (recs.length) html += `<h2>You can make</h2>` + recs.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
-      ${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}</div>`).join('');
-    if (combos.length) html += `<h2>Community combos</h2>` + combos.map(c => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
+    if (recs.length) html += `<h2>You can make</h2>` + recs.map(({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
+      ${need(m)}${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}</div>`).join('');
+    if (combos.length) html += `<h2>Community combos</h2>` + combos.map(({ c, m }) => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
       <div class="muted">${resolveParts(c).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
-      <span class="badge good">Crowd favorite</span></div>`).join('');
+      ${need(m)}<span class="badge good">Crowd favorite</span></div>`).join('');
     if (!html) {
-      const anyReq = S.recipes.some(r => reqGroups(r.sections).size);
-      html = `<p class="empty">No full matches yet. A recipe is suggested only when you have all of its required ingredients.${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;
+      const anyReq = S.recipes.some(r => reqSplit(r.sections).core.size);
+      html = `<p class="empty">No full matches yet. A recipe is suggested once you have all of its required ingredients (spices and herbs are only listed as a reminder).${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;
     }
     return html;
   }
-  views.fridge = () => `<h1>What's in the fridge?</h1>
+  views.fridge = () => `${pageH('fridge', "What's in the fridge?")}
     <p class="muted">Salt, pepper, oil and water are assumed to be on hand. Any kind counts: a recipe that needs a tomato is happy with any tomato.</p>
     <input type="search" id="fq" placeholder="Search ingredients" value="${esc(S.fq)}" style="margin-bottom:10px">
     <div class="row spread" style="margin-bottom:6px"><span class="muted" id="fcount">${S.fridge.size} selected</span><button class="ghost tiny" data-act="fridge-clear">Clear</button></div>
@@ -584,14 +643,14 @@
     return out;
   }
   const VOTE = { up: ['vote-up.png', '👍', 'Thumbs up'], heart: ['vote-heart.png', '❤️', 'Heart'], neutral: ['vote-neutral.png', '😐', 'Neutral'] };
-  const vico = v => `<img class="vico" src="assets/${VOTE[v][0]}" alt="" onerror="this.replaceWith(document.createTextNode('${VOTE[v][1]}'))">`;
+  const vico = v => `<img class="vico" src="assets/${VOTE[v][0]}" alt="" onerror="this.outerHTML='<span class=emo>${VOTE[v][1]}</span>'">`;
   function voteBtns(c) {
     const b = (v, n) => `<button class="vote ${c.my_vote === v ? 'on' : ''}" data-act="vote" data-id="${esc(c.id)}" data-v="${v}" aria-label="${VOTE[v][2]}">${vico(v)} ${n}</button>`;
-    return `<div class="votes">${b('up', c.up)}${b('heart', c.heart)}${b('neutral', c.neutral)}</div>`;
+    return `<div class="votes">${b('neutral', c.neutral)}${b('up', c.up)}${b('heart', c.heart)}</div>`;
   }
   views.combos = () => {
     const list = S.combos.map(c => ({ c, parts: resolveParts(c) })).filter(x => x.parts);
-    return `<div class="row spread"><h1>Combos</h1><button class="alt" data-act="combo-new">+ New combo</button></div>
+    return `<div class="row spread">${pageH('combos', 'Combos')}<button class="alt" data-act="combo-new">+ New combo</button></div>
       <p class="muted">Mix sections from different recipes, like the sauce from one and the filling from another. 3 thumbs up, 2 hearts, or 1 of each makes a combo show up in "What's in the fridge?".</p>
       ${list.length ? list.map(({ c, parts }) => {
         const q = comboQualifies(c);
@@ -610,7 +669,7 @@
   function draftHtml() {
     const d = S.draft;
     const opts = (sel, items, fn, ph) => `<option value="">${ph}</option>` + items.map(x => `<option value="${esc(fn(x)[0])}" ${fn(x)[0] === sel ? 'selected' : ''}>${esc(fn(x)[1])}</option>`).join('');
-    return `<p><button class="ghost tiny" data-go="combos">← Back</button></p><h1>New combo</h1>
+    return `<p><button class="ghost tiny" data-go="combos">${ic('back', '←')} Back</button></p><h1>New combo</h1>
       <div class="card"><label class="field">Combo name<input type="text" id="ctitle" value="${esc(d.title)}" placeholder="e.g. Stuffed shells with my sauce" maxlength="80"></label>
       ${d.parts.map((p, i) => {
         const r = S.recipes.find(x => x.id === p.recipe_id);
@@ -649,13 +708,13 @@
     const row = (u, btns) => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><b>${esc(u.username)}</b><span class="row">${btns}</span></div>`;
     const hh = S.households || [], inHH = {};
     hh.forEach(h => h.members.forEach(m => { (inHH[m.id] = inHH[m.id] || []).push(h.name); }));
-    return `<h1>Admin</h1>
+    return `${pageH('admin', 'Admin')}
       <div class="card"><h2>Households</h2>
         <div class="row" style="flex-wrap:nowrap"><input type="text" id="hhname" placeholder="New household name" maxlength="40"><button data-act="hh-create">Create</button></div>
         ${hh.length ? hh.map(h => {
           const free = S.admin.filter(u => !h.members.some(m => m.id === u.id));
           return `<div class="sec" style="margin-top:12px"><div class="row spread"><b>${esc(h.name)}</b><button class="danger tiny" data-act="hh-del" data-id="${esc(h.id)}">Delete</button></div>
-            <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)} <button class="x" data-act="hh-rm" data-h="${esc(h.id)}" data-u="${esc(m.id)}" aria-label="Remove ${esc(m.username)}">✕</button></span>`).join('') : '<span class="muted small">No members yet.</span>'}</div>
+            <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)} <button class="x" data-act="hh-rm" data-h="${esc(h.id)}" data-u="${esc(m.id)}" aria-label="Remove ${esc(m.username)}">${ic('close', '✕')}</button></span>`).join('') : '<span class="muted small">No members yet.</span>'}</div>
             ${free.length ? `<div class="row" style="flex-wrap:nowrap"><select id="add-${esc(h.id)}">${free.map(u => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('')}</select><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button></div>` : ''}</div>`;
         }).join('') : '<p class="muted">No households yet. Create one above, then add people to it.</p>'}</div>
       <div class="card"><h2>Admin requests</h2>${reqA.length ? reqA.map(u => row(u, `<button class="tiny" data-act="adm-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="adm-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}</div>
@@ -689,7 +748,7 @@
       <div class="chips">${master(g, 'all', 'Any protein', [...MEATS, ...PLANTS])}${master(g, 'meat', 'Any meat', MEATS)}</div>
       <div class="small" style="margin:8px 0 2px"><b>Meat</b></div>${altGroups(g, MEATS)}
       <div class="small" style="margin:8px 0 2px"><b>Plant-based</b></div><div class="chips">${master(g, 'plant', 'Any plant-based', PLANTS)}</div>${altGroups(g, PLANTS)}</div>`;
-    return `<p><button class="ghost tiny" data-act="edit-cancel">← Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
+    return `<p><button class="ghost tiny" data-act="edit-cancel">${ic('back', '←')} Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
         <div class="field">Who can see this recipe?</div>
@@ -710,11 +769,9 @@
               ${pantry(g) ? '<span class="muted small">Assumed on hand</span>' : ''}
               <label class="check small ${adm && !pantry(g) ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required && !pantry(g) ? 'checked' : ''}>Required</label>
               <label class="check small"><input type="checkbox" data-f="ialt" ${g.alt ? 'checked' : ''}>Alt</label>
-              <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">✕</button></div>${altPanel(g)}</div>`).join('')}
+              <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">${ic('close', '✕')}</button></div>${altPanel(g)}</div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
-          <label class="field" style="margin-top:10px">Directions (one step per line, numbered for you)<textarea data-f="dirs" placeholder="Preheat the oven to 425F.&#10;Chop the vegetables.&#10;Roast for 35 minutes.">${esc((s.directions || []).join('\n'))}</textarea></label>
-          <div class="step-preview"><div class="small"><b>Steps preview</b> <span class="muted">- each new line is the next step</span></div>
-            <ol class="steps" data-preview>${stepPreviewHtml(s.directions || [])}</ol></div>
+          <label class="field" style="margin-top:10px">Directions (press Enter for the next numbered step)<textarea data-f="dirs" placeholder="1. Preheat the oven to 425F.&#10;2. Chop the vegetables.&#10;3. Roast for 35 minutes.">${esc(numberedSteps(s.directions))}</textarea></label>
           ${e.sections.length > 1 ? `<button type="button" class="danger tiny" data-act="sec-rm" data-s="${si}">Remove section</button>` : ''}</div>`).join('')}
         <button type="button" class="ghost" data-act="sec-add">+ Add section</button>
         <label class="field" style="margin-top:12px">Notes<textarea data-f="notes">${esc(e.notes)}</textarea></label>
@@ -801,10 +858,7 @@
     if (t.id === 'q') { S.q = t.value; document.getElementById('rlist').innerHTML = recipeCards(); }
     else if (t.id === 'fq') { S.fq = t.value; document.getElementById('fchips').innerHTML = fridgeChips(); }
     else if (t.id === 'ctitle' && S.draft) S.draft.title = t.value;
-    else if (t.dataset && t.dataset.f === 'dirs') {
-      const ol = t.closest('.sec').querySelector('[data-preview]');
-      if (ol) ol.innerHTML = stepPreviewHtml(cleanSteps(t.value));
-    }
+    else if (t.dataset && t.dataset.f === 'dirs' && !e.isComposing) renumber(t);
   });
 
   document.addEventListener('change', e => {
@@ -841,6 +895,29 @@
     }
   });
 
+  document.addEventListener('beforeinput', e => {
+    const ta = e.target; if (!ta.dataset || ta.dataset.f !== 'dirs') return;
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+      e.preventDefault(); ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end'); renumber(ta);
+    } else if (e.inputType === 'deleteContentBackward' && ta.selectionStart === ta.selectionEnd) {
+      const v = ta.value, pos = ta.selectionStart, ls = v.lastIndexOf('\n', pos - 1) + 1;
+      if (/^\d+\. $/.test(v.slice(ls, pos)) && (pos === v.length || v[pos] === '\n')) {   // backspace on an empty step removes it
+        e.preventDefault();
+        const from = ls > 0 ? ls - 1 : ls, to = (ls === 0 && v[pos] === '\n') ? pos + 1 : pos;
+        ta.setRangeText('', from, to, 'end');
+        if (ta.value) renumber(ta);
+      }
+    }
+  });
+  document.addEventListener('focusin', e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.f === 'dirs' && !t.value.trim()) { t.value = '1. '; t.setSelectionRange(3, 3); }
+  });
+  document.addEventListener('focusout', e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.f === 'dirs' && !cleanSteps(t.value).length) t.value = '';
+  });
+
   function syncMasters(row) {
     row.querySelectorAll('[data-altmaster]').forEach(m => {
       const k = m.dataset.altmaster;
@@ -872,9 +949,9 @@
     switch (act) {
       case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
-      case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
+      case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('subimg').innerHTML = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'diet': S.diet = d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
-      case 'sub': S.sub = S.sub === d.v ? '' : d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
+      case 'sub': S.sub = S.sub === d.v ? '' : d.v; document.getElementById('subimg').innerHTML = subImg(); document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'fridge': S.fridge.has(d.v) ? S.fridge.delete(d.v) : S.fridge.add(d.v); return refreshFridge(true);
       case 'fridge-clear': S.fridge = new Set(); S.fq = ''; return render();
       case 'uncheck': return guard(async () => {
