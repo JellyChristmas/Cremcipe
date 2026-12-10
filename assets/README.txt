@@ -1,1 +1,1 @@
-Put your own images here: logo.png, login.png, vote-up.png, vote-neutral.png, vote-heart.png.
+Put your own images here: logo.png, login.png, vote-up.png, vote-neutral.png, vote-heart.png, nav-recipes.png, nav-fridge.png, nav-combos.png, nav-admin.png.
