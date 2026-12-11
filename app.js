@@ -38,7 +38,7 @@
   const icImg = (file, fb) => `<img src="assets/${file}" alt="" onerror="this.outerHTML='${fb}'">`;
   const fridgeIcons = m => {
     const miss = m.missing.length ? `<span class="ico-tip" role="button" tabindex="0" aria-label="Missing items">${icImg('miss-required.png', '❗')}<span class="tip-box"><b>You're missing:</b><ul>${m.missing.map(x => `<li>${esc(x)}</li>`).join('')}</ul></span></span>` : '';
-    const ass = m.assumed.length ? `<span class="ico-tip" role="button" tabindex="0" aria-label="What we assumed">${icImg('assumption.png', 'ℹ️')}<span class="tip-box"><b>We assumed you have at least:</b><ul>${m.assumed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></span></span>` : '';
+    const ass = m.assumed.length ? `<span class="ico-tip" role="button" tabindex="0" aria-label="What we assumed">${icImg('assumption.png', 'ℹ️')}<span class="tip-box"><b>We assumed:</b><ul>${m.assumed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></span></span>` : '';
     return miss || ass ? `<span class="ico-wrap">${ass}${miss}</span>` : '';
   };
   const QTY_BOLD = /^([\d½¼¾⅓⅔][\d\s\/.\-–½¼¾⅓⅔]*(?:\([^)]*\)\s*)?(?:(?:Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b)?)/;
@@ -691,8 +691,10 @@
   function haveInfo() {
     const items = fridgeItems(), by = {}; items.forEach(i => { by[i.label] = i; });
     const sel = [...S.fridge].map(l => by[l]).filter(Boolean);
-    const counts = new Map(); sel.forEach(i => counts.set(i.group, (counts.get(i.group) || 0) + qtyOf(i.label)));
-    return { groups: new Set(sel.map(i => i.group)), sel, counts };
+    const counts = new Map(), labels = new Map();
+    sel.forEach(i => { counts.set(i.group, (counts.get(i.group) || 0) + qtyOf(i.label)); labels.set(i.group, (labels.get(i.group) || []).concat(i.label)); });
+    const selQty = new Map(sel.map(i => [canon(i.label), qtyOf(i.label)]));
+    return { groups: new Set(sel.map(i => i.group)), sel, counts, labels, selQty };
   }
   function needsMeatSwap(r, sel) {
     if (!r.diet) return false;
@@ -720,22 +722,35 @@
     return /[a-z]/.test(q) ? q + ' of ' + disp(name).toLowerCase() : q + ' ' + disp(name).toLowerCase();
   }
   // Compare what is in the fridge (counts) with everything a recipe lists. Spices never start a match.
-  function scoreRecipe(sections, counts) {
+  function scoreRecipe(sections, counts, labels, selQty) {
     const by = new Map();
     (sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
       const n = norm(i.name) || guessName(i.text || '');
       if (!n || isPantry(n)) return;
       const g = groupOf(n).group, v = qtyNum(i.text);
-      let o = by.get(g);
-      if (!o) by.set(g, o = { name: n, need: 0, spice: catOf(n) === 'Spices & Herbs', qtext: null });
+      // An ingredient with its own "Alt" list only accepts those alternatives; otherwise its whole family counts.
+      const allowed = i.alt && (i.alts || []).length ? new Set([canon(n), ...i.alts.map(canon)]) : null;
+      const key = allowed ? g + '|' + i.id : g;
+      let o = by.get(key);
+      if (!o) by.set(key, o = { g, allowed, name: n, names: [], need: 0, spice: catOf(n) === 'Spices & Herbs', qtext: null });
+      if (!o.names.includes(canon(n))) o.names.push(canon(n));
       o.need += v === null ? 1 : Math.max(1, Math.ceil(v));
       if (v !== null && !o.qtext) o.qtext = i.text;
     }));
     const r = { missing: [], assumed: [], nsMissing: 0, anyHave: false, total: by.size };
-    by.forEach((o, g) => {
-      const have = counts.get(g) || 0;
+    by.forEach(o => {
+      const g = o.g;
+      const mineAll = o.allowed ? [...o.allowed].filter(l => selQty && selQty.has(l)) : ((labels && labels.get(g)) || []);
+      const have = o.allowed ? mineAll.reduce((s, l) => s + selQty.get(l), 0) : (counts.get(g) || 0);
       if (have > 0 && !o.spice) r.anyHave = true;
-      if (have >= o.need) { if (o.qtext) r.assumed.push(assumedText(o.qtext, o.name)); return; }
+      if (have >= o.need) {
+        // Something you picked stands in for this ingredient. If it is a different item, say so.
+        const mine = mineAll;
+        const same = mine.find(l => o.names.includes(canon(l)));
+        if (!same && mine.length) r.assumed.push(`you'll use ${disp(mine[0]).toLowerCase()} instead of ${disp(o.name).toLowerCase()}`);
+        else if (o.qtext) r.assumed.push('you have at least ' + assumedText(o.qtext, o.name));
+        return;
+      }
       r.missing.push(have > 0 ? `${disp(o.name)} (need ${o.need}, you have ${have})` : disp(o.name));
       if (!o.spice) r.nsMissing++;
     });
@@ -743,14 +758,14 @@
   }
   function fridgeResults() {
     if (!S.fridge.size) return '<p class="empty">Pick the ingredients you have, and recipes that use them will show up here.</p>';
-    const { counts, sel } = haveInfo();
-    const recs = S.recipes.map(r => ({ r, m: scoreRecipe(r.sections, counts) })).filter(x => x.m.anyHave)
+    const { counts, sel, labels, selQty } = haveInfo();
+    const recs = S.recipes.map(r => ({ r, m: scoreRecipe(r.sections, counts, labels, selQty) })).filter(x => x.m.anyHave)
       .sort((x, y) => x.m.nsMissing - y.m.nsMissing || x.m.missing.length - y.m.missing.length || x.r.name.localeCompare(y.r.name));
     const card = ({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${ribbonHtml(r)}<h3>${esc(r.name)}</h3><div class="row">${tagsLite(r)}</div>
       ${m.total ? `<p class="muted small" style="margin:6px 0 0">You have ${m.total - m.missing.length} of ${m.total} ingredients.</p>` : ''}${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}${fridgeIcons(m)}</div>`;
     const can = recs.filter(x => x.m.nsMissing === 0), rest = recs.filter(x => x.m.nsMissing > 0);
     const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c))
-      .map(c => ({ c, m: scoreRecipe(resolveParts(c).map(p => p.section), counts) })).filter(x => x.m.anyHave && x.m.nsMissing === 0);
+      .map(c => ({ c, m: scoreRecipe(resolveParts(c).map(p => p.section), counts, labels, selQty) })).filter(x => x.m.anyHave && x.m.nsMissing === 0);
     let html = '';
     if (can.length) html += `<h2>You can make</h2>` + can.map(card).join('');
     if (combos.length) html += `<h2>Community combos</h2>` + combos.map(({ c, m }) => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
