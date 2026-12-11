@@ -35,6 +35,7 @@
   });
   const fmtIng = s => titleCase(stdMeasure(s).replace(/\s+/g, ' ').trim());
   const fmtStep = s => stdMeasure(s);
+  const NOREQ = () => `<span class="noreq-ic" title="No required ingredients set" aria-label="No required ingredients set"><img src="assets/miss-required.png" alt="" onerror="this.parentNode.textContent='\u2757'"></span>`;
   const QTY_BOLD = /^([\d½¼¾⅓⅔][\d\s\/.\-–½¼¾⅓⅔]*(?:\([^)]*\)\s*)?(?:(?:Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b)?)/;
   const ingHtml = s => { const t = fmtIng(s), m = t.match(QTY_BOLD); return m ? '<b>' + esc(m[1].trimEnd()) + '</b>' + esc(t.slice(m[1].trimEnd().length)) : esc(t); };
 
@@ -503,7 +504,7 @@
     if (!list.length) return '<p class="empty">No recipes here yet.</p>';
     return list.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">
       ${r.untested ? '<span class="ribbon">Untested</span>' : ''}
-      <h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
+      <div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3>${reqSplit(r.sections).core.size ? '' : NOREQ()}</div><div class="row" style="margin-top:6px">${tags(r)}</div>
       <div class="muted" style="margin-top:6px">${[r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time, r.servings && 'Serves ' + r.servings].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('');
   }
   function catChips() {
@@ -641,7 +642,7 @@
       <div class="muted">${resolveParts(c).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
       ${need(m)}<span class="badge good">Crowd favorite</span></div>`).join('');
     const noReq = S.recipes.filter(r => !reqSplit(r.sections).core.size).sort((x, y) => x.r ? 0 : x.name.localeCompare(y.name));
-    const noReqHtml = noReq.length ? `<h2>No required ingredients set</h2><p class="muted small">These recipes can't be matched to your fridge yet. Take a look and see if you have what you need.</p>` + noReq.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}"><div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3><span class="badge noreq">&#9679; No required items</span></div><div class="row">${tags(r)}</div></div>`).join('') : '';
+    const noReqHtml = noReq.length ? `<h2>No required ingredients set</h2><p class="muted small">These recipes can't be matched to your fridge yet. Take a look and see if you have what you need.</p>` + noReq.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}"><div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3>${NOREQ()}</div><div class="row">${tags(r)}</div></div>`).join('') : '';
     if (!html) {
       const anyReq = S.recipes.some(r => reqSplit(r.sections).core.size);
       html = `<p class="empty">No full matches yet. A recipe is suggested once you have all of its required ingredients (spices and herbs are only listed as a reminder).${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;

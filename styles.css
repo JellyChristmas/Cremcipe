@@ -233,3 +233,6 @@ details.tipcard summary { cursor: pointer; font-weight: 700; color: var(--ink); 
 pre.tip { white-space: pre-wrap; background: var(--cream, #fff8ee); border: 1px dashed var(--ink); border-radius: 10px; padding: 10px; font-size: max(.8rem, 10pt); overflow-x: auto; font-family: ui-monospace, Menlo, Consolas, monospace; }
 
 .badge.noreq { background: #fbe3e1; color: #a33a3a; border: 1px solid #e3a6a1; white-space: nowrap; }
+
+.noreq-ic { display: inline-flex; align-items: center; flex: none; margin-left: 8px; font-size: 1.4rem; }
+.noreq-ic img { width: 28px; height: 28px; object-fit: contain; }
