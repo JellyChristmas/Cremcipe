@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Dessert', 'Drinks'];
+  const CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Dessert', 'Drinks', 'Seasonings/Spices'];
   // Assumed to be in every kitchen, so they never block a "What's in the fridge?" match.
   const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil', 'water']);
   // Plain salt, pepper, oils and water in any wording ("salt & pepper", "extra virgin olive oil", "ground black pepper").
@@ -915,7 +915,7 @@ Directions:
         <details class="tipcard"><summary>Recommended text file format</summary>
           <p class="small">Save a plain .txt file like this, then upload it. PDFs with real text (not scans or photos) also work, as long as they have Ingredients and Directions headings. The form fills in and you review before saving. One recipe per file. Section names go in [brackets], so a recipe with several pots or parts can have several.</p>
           <pre class="tip">${esc(TPL_TEXT)}</pre>
-          <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
+          <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks, Seasonings/Spices</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
           <button type="button" class="ghost tiny" data-act="tpl-dl">Download this example</button></details></div>`}
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
