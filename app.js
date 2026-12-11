@@ -136,7 +136,7 @@
     ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
   });
   // Old names still work, so existing recipes keep matching.
-  ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
+  ENTRY['garlic clove'] = ENTRY['garlic cloves'] = ENTRY['garlic']; ['lime', 'lemon', 'orange'].forEach(f => { ENTRY[f + ' juice'] = ENTRY[f + ' zest'] = ENTRY[f]; }); ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
   const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
   // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
   const ANIMALS = ['beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
@@ -205,7 +205,7 @@
     const units = /^(cups?|tbsp|tablespoons?|tsp|teaspoons?|oz|ounces?|lbs?|pounds?|cans?|jars?|bags?|boxes?|packages?|cloves?|bulbs?|sprigs?|pinch(es)?|dollop|large|medium|small|regular|good|of|a|an|or|to|fresh|chopped|diced|minced)\b\s*/;
     let prev;
     do { prev = s; s = s.replace(/^[\s\d\/.\-]+/, '').replace(units, ''); } while (s !== prev);
-    return s.trim();
+    return s.replace(/^(juice|zest) of (\d+\s+|an?\s+)?/, '').replace(/\bgarlic cloves?\b/, 'garlic').replace(/\b(lime|lemon|orange)\s+(juice|zest|wedges?|slices?)\b/, '$1').trim();
   }
 
   // Spices and herbs never block a fridge match; they are listed as "You need: ..." instead.
@@ -1114,7 +1114,7 @@ Directions:
     if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
       id: s.id, title: s.title.trim() || 'Main', directions: (s.directions || []).map(fmtStep),
-      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: fmtIng(i.text), name: norm(i.name) || guessName(i.text), required: false, alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
+      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: fmtIng(i.text), name: canon(norm(i.name) || guessName(i.text)), required: false, alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
     }));
     const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
     const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
