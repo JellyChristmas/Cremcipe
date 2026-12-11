@@ -640,11 +640,13 @@
     if (combos.length) html += `<h2>Community combos</h2>` + combos.map(({ c, m }) => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
       <div class="muted">${resolveParts(c).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
       ${need(m)}<span class="badge good">Crowd favorite</span></div>`).join('');
+    const noReq = S.recipes.filter(r => !reqSplit(r.sections).core.size).sort((x, y) => x.r ? 0 : x.name.localeCompare(y.name));
+    const noReqHtml = noReq.length ? `<h2>No required ingredients set</h2><p class="muted small">These recipes can't be matched to your fridge yet. Take a look and see if you have what you need.</p>` + noReq.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}"><div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3><span class="badge noreq">&#9679; No required items</span></div><div class="row">${tags(r)}</div></div>`).join('') : '';
     if (!html) {
       const anyReq = S.recipes.some(r => reqSplit(r.sections).core.size);
       html = `<p class="empty">No full matches yet. A recipe is suggested once you have all of its required ingredients (spices and herbs are only listed as a reminder).${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;
     }
-    return html;
+    return html + noReqHtml;
   }
   views.fridge = () => `${pageH('fridge', "What's in the fridge?")}
     <p class="muted">Salt, pepper, oil and water are assumed to be on hand. Any kind counts: a recipe that needs a tomato is happy with any tomato.</p>
