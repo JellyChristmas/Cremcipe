@@ -56,7 +56,7 @@
   // Anything in the same family can stand in for the others (any tomato for a tomato, any flour for a flour...).
   const TAX = [
     ['tofu', 'Plant-Based Proteins', 'protein', 'p'], ['tempeh', 'Plant-Based Proteins', 'protein', 'p'], ['seitan', 'Plant-Based Proteins', 'protein', 'p'],
-    ['beef alt', 'Plant-Based Proteins', 'protein', 'p'],
+    ['beef alt', 'Plant-Based Proteins', 'protein', 'p'], ['ground beef alt', 'Plant-Based Proteins', 'protein', 'p'],
     ['ground chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['ground turkey alt', 'Plant-Based Proteins', 'protein', 'p'],
     ['ground pork alt', 'Plant-Based Proteins', 'protein', 'p'], ['chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['beef steak alt', 'Plant-Based Proteins', 'protein', 'p'],
     ['sausage alt', 'Plant-Based Proteins', 'protein', 'p'], ['bacon alt', 'Plant-Based Proteins', 'protein', 'p'], ['shrimp alt', 'Plant-Based Proteins', 'protein', 'p'], ['fish alt', 'Plant-Based Proteins', 'protein', 'p'],
@@ -131,7 +131,7 @@
     ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
   });
   // Old names still work, so existing recipes keep matching.
-  ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['ground beef alt'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
+  ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
   const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
   // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
   const ANIMALS = ['beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
@@ -598,11 +598,28 @@
     })));
     return items;
   }
+  // Non-protein items: keep similar items together (tomato sauce next to tomato paste)
+  const CL_SKIP = new Set(['red', 'green', 'yellow', 'white', 'black', 'brown', 'orange', 'purple', 'dried', 'dry', 'ground', 'fresh', 'whole', 'sweet', 'hot', 'large', 'small', 'and', 'with', 'baby', 'raw', 'canned', 'frozen', 'plain', 'light', 'dark', 'extra', 'virgin', 'powder']);
+  const clWords = l => l.split(/[\s-]+/).filter(w => w.length > 2 && !CL_SKIP.has(w)).map(w => w.replace(/(ies)$/, 'y').replace(/(es|s)$/, ''));
+  function clusterSort(list) {
+    const freq = {};
+    const wordsOf = i => { const e = ENTRY[i.label]; return [...new Set([...(e ? clWords(e.group) : []), ...clWords(i.label)])]; };
+    list.forEach(i => wordsOf(i).forEach(w => { freq[w] = (freq[w] || 0) + 1; }));
+    const key = i => {
+      let best = '', n = 1;
+      wordsOf(i).forEach(w => { if (freq[w] > n) { best = w; n = freq[w]; } });
+      return best || i.label;
+    };
+    const k = new Map(list.map(i => [i.label, key(i)]));
+    const g = i => (ENTRY[i.label] && ENTRY[i.label].group) || i.label;
+    return list.slice().sort((a, b) => k.get(a.label).localeCompare(k.get(b.label)) || g(a).localeCompare(g(b)) || a.label.localeCompare(b.label));
+  }
   function fridgeChips() {
     const q = norm(S.fq), items = fridgeItems().filter(i => !q || i.label.includes(q));
     if (!items.length) return '<p class="muted">Nothing matches that search.</p>';
     return FCATS.map(cat => {
-      const list = items.filter(i => i.cat === cat).sort((a, b) => scmp(a.label, b.label));
+      const base = items.filter(i => i.cat === cat);
+      const list = /Proteins$/.test(cat) ? base.sort((a, b) => scmp(a.label, b.label)) : clusterSort(base);
       if (!list.length) return '';
       const sel = list.filter(i => S.fridge.has(i.label)).length;
       return `<details class="fcat" data-fcat="${esc(cat)}" ${(q || S.fopen.has(cat)) ? 'open' : ''}>
