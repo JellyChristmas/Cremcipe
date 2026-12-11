@@ -1121,6 +1121,7 @@ Directions:
   document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.subs')) S.subOpen = e.target.open; }, true);
   document.addEventListener('click', e => {
+    if (e.target.closest('.ribbon')) { e.preventDefault(); e.stopPropagation(); return; }
     const nq = e.target.closest('.noreq-ic');
     document.querySelectorAll('.noreq-ic.show').forEach(x => { if (x !== nq) x.classList.remove('show'); });
     if (nq) { e.preventDefault(); e.stopPropagation(); nq.classList.toggle('show'); return; }
