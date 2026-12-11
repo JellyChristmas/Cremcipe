@@ -768,6 +768,84 @@
   };
 
   // ---- recipe editor
+  // ---- import a recipe from a text file
+  const TPL_TEXT = `Title: Lasagna Soup
+Categories: Dinner, Lunch
+Subcategories: Soup
+Servings: 6
+Prep: 15 mins
+Cook: 30 mins
+Diet: vegetarian
+Notes: Add cheese after plating.
+
+[Soup]
+Ingredients:
+- 2 cloves garlic
+- 1 bag of beef alt
+- 3 Tbsp olive oil
+Directions:
+1. Heat the oil and saute the garlic.
+2. Add the beef alt and cook through.
+
+[Topping]
+Ingredients:
+- 1 cup shredded mozzarella
+Directions:
+1. Sprinkle over each bowl.`;
+  function parseRecipeText(text) {
+    const out = { name: '', categories: [], subcategories: [], servings: '', prep_time: '', cook_time: '', diet: '', notes: '', sections: [] };
+    const warn = [];
+    let sec = null, mode = '';
+    const newSec = title => { sec = { id: 's' + uid(), title: title || 'Main', ingredients: [], directions: [] }; out.sections.push(sec); mode = ''; };
+    const ensure = () => { if (!sec) newSec('Main'); };
+    for (let raw of String(text).replace(/\r/g, '').split('\n')) {
+      const line = raw.trim();
+      if (!line) { if (mode === 'notes') out.notes += '\n'; continue; }
+      let m;
+      if ((m = line.match(/^\[(.+)\]$/)) || (m = line.match(/^#{1,3}\s*(.+)$/)) || (m = line.match(/^section\s*:\s*(.+)$/i))) {
+        if (sec && !sec.ingredients.length && !sec.directions.length) sec.title = m[1].trim(); else newSec(m[1].trim());
+        continue;
+      }
+      if (/^ingredients\s*:?$/i.test(line)) { ensure(); mode = 'ing'; continue; }
+      if (/^(directions|instructions|steps|method)\s*:?$/i.test(line)) { ensure(); mode = 'dir'; continue; }
+      if ((m = line.match(/^notes?\s*:\s*(.*)$/i))) { mode = 'notes'; out.notes += (out.notes ? '\n' : '') + m[1]; continue; }
+      if (mode !== 'ing' && mode !== 'dir' && (m = line.match(/^(title|name|recipe|categor(?:y|ies)|subcategor(?:y|ies)|servings?|serves|yield|prep(?: time)?|cook(?: time)?|diet)\s*:\s*(.*)$/i))) {
+        const k = m[1].toLowerCase(), v = m[2].trim();
+        if (/^(title|name|recipe)$/.test(k)) out.name = v;
+        else if (/^subcat/.test(k)) out.subcategories = v.split(',').map(s => cap(s.trim())).filter(Boolean);
+        else if (/^cat/.test(k)) v.split(',').map(s => s.trim()).filter(Boolean).forEach(c => { const hit = CATS.find(x => x.toLowerCase() === c.toLowerCase()); if (hit) { if (!out.categories.includes(hit)) out.categories.push(hit); } else warn.push(c); });
+        else if (/^(serv|yield)/.test(k)) out.servings = v;
+        else if (/^prep/.test(k)) out.prep_time = v;
+        else if (/^cook/.test(k)) out.cook_time = v;
+        else if (k === 'diet') out.diet = /vegan/i.test(v) ? 'vegan' : /vegetarian/i.test(v) ? 'vegetarian' : '';
+        continue;
+      }
+      if (mode === 'notes') { out.notes += '\n' + line; continue; }
+      if (mode === 'ing') { sec.ingredients.push(line.replace(/^[-*•·]\s*/, '')); continue; }
+      if (mode === 'dir') { sec.directions.push(line.replace(/^[-*•·]\s*/, '').replace(/^(step\s*)?\d+\s*[.):\-]\s*/i, '')); continue; }
+      if (!out.name && !out.sections.length) { out.name = line; continue; }
+    }
+    out.notes = out.notes.trim();
+    if (!out.sections.length) newSec('Main');
+    out.sections.forEach(s => {
+      s.ingredients = s.ingredients.filter(Boolean).map(t => ({ id: 'i' + uid(), text: fmtIng(t), name: guessName(t), required: false }));
+      if (!s.ingredients.length) s.ingredients = [{ id: 'i' + uid(), text: '', name: '', required: false }];
+    });
+    return { rec: out, warn };
+  }
+  function importText(text) {
+    collectEditor();
+    const { rec, warn } = parseRecipeText(text), e = S.editor;
+    if (!rec.name && !rec.sections.some(s => s.ingredients.some(i => i.text)) && !rec.sections.some(s => s.directions.length)) { toast('Could not find a recipe in that file. Check the format tip.'); return; }
+    Object.assign(e, { name: rec.name, categories: rec.categories, subcategories: rec.subcategories, servings: rec.servings, prep_time: rec.prep_time, cook_time: rec.cook_time, diet: rec.diet, notes: rec.notes, sections: rec.sections });
+    render();
+    toast(warn.length ? 'Imported. Skipped unknown categories: ' + warn.join(', ') : 'Imported. Please review, then save.');
+  }
+  function downloadTemplate() {
+    const url = URL.createObjectURL(new Blob([TPL_TEXT], { type: 'text/plain' }));
+    const el = document.createElement('a'); el.href = url; el.download = 'recipe-template.txt'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function blankRecipe() {
     const hh = myHouseholds();
     return { name: '', categories: [], subcategories: [], untested: false, diet: '', servings: '', prep_time: '', cook_time: '', source: '', notes: '', nutrition: '',
@@ -792,6 +870,12 @@
       <div class="small" style="margin:8px 0 2px"><b>Meat</b></div>${altGroups(g, MEATS)}
       <div class="small" style="margin:8px 0 2px"><b>Plant-based</b></div><div class="chips">${master(g, 'plant', 'Any plant-based', PLANTS)}</div>${altGroups(g, PLANTS)}</div>`;
     return `<p><button class="ghost tiny" data-act="edit-cancel">${ic('back', '←')} Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
+      ${e.id ? '' : `<div class="card import"><label class="btn-file alt">Upload a text file<input type="file" id="recfile" accept=".txt,.md,text/plain" hidden></label>
+        <details class="tipcard"><summary>Recommended text file format</summary>
+          <p class="small">Save a plain .txt file like this, then upload it. The form fills in and you review before saving. One recipe per file. Section names go in [brackets], so a recipe with several pots or parts can have several.</p>
+          <pre class="tip">${esc(TPL_TEXT)}</pre>
+          <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
+          <button type="button" class="ghost tiny" data-act="tpl-dl">Download this example</button></details></div>`}
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
         <div class="field">Who can see this recipe?</div>
@@ -916,6 +1000,12 @@
   });
 
   document.addEventListener('change', e => {
+    if (e.target.id === 'recfile') {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      if (f.size > 500000) { toast('That file is too big for a recipe.'); return; }
+      const rd = new FileReader(); rd.onload = () => importText(String(rd.result || '')); rd.onerror = () => toast('Could not read that file.'); rd.readAsText(f); e.target.value = '';
+      return;
+    }
     const t = e.target, d = t.dataset || {};
     if (d.key) {
       const k = d.key, on = t.checked;
@@ -1054,6 +1144,7 @@
     const d = el.dataset, act = d.act;
     switch (act) {
       case 'sug': return pickSug(el);
+      case 'tpl-dl': return downloadTemplate();
       case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
       case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('subimg').innerHTML = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
