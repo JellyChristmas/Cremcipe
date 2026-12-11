@@ -525,10 +525,10 @@
       <h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
       <div class="muted" style="margin-top:6px">${[r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time, r.servings && 'Serves ' + r.servings].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('');
   }
+  const dietChips = () => `<div class="chips" style="margin-bottom:10px">${[['', 'Any diet'], ['vegetarian', 'Vegetarian'], ['vegan', 'Vegan']].map(d => `<button class="chip diet ${S.diet === d[0] ? 'on' : ''}" data-act="diet" data-v="${d[0]}">${d[1]}</button>`).join('')}</div>`;
   function catChips() {
     const subs = distinctSubs();
     return `<div class="chips">${['All', ...CATS].map(c => `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="cat" data-v="${c}">${c}</button>`).join('')}</div>
-      <div class="chips">${[['', 'Any diet'], ['vegetarian', 'Vegetarian'], ['vegan', 'Vegan']].map(d => `<button class="chip diet ${S.diet === d[0] ? 'on' : ''}" data-act="diet" data-v="${d[0]}">${d[1]}</button>`).join('')}</div>
       ${subs.length ? `<details class="subs" ${S.subOpen ? 'open' : ''}><summary>Subcategories${S.sub ? ': <b>' + esc(S.sub) + '</b>' : ''}</summary><div class="chips">${subs.map(s => `<button class="chip sub ${S.sub === s ? 'on' : ''}" data-act="sub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div></details>` : ''}`;
   }
   const subImg = () => {
@@ -540,6 +540,7 @@
   };
   views.recipes = () => `<div class="row spread">${pageH('recipes', 'Recipes')}<span id="subimg">${subImg()}</span>${canAdd() ? '<button class="alt" data-go="edit/new">+ New recipe</button>' : ''}</div>
     ${!canAdd() ? '<div class="banner">Ask an admin to add you to a household, and then you can add your own recipes.</div>' : ''}
+    <div id="dietchips">${dietChips()}</div>
     <input type="search" id="q" placeholder="Search recipes or ingredients" value="${esc(S.q)}" style="margin-bottom:10px">
     <div id="catchips">${catChips()}</div><div id="rlist">${recipeCards()}</div>`;
 
@@ -1337,7 +1338,7 @@ Directions:
       case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
       case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('subimg').innerHTML = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
-      case 'diet': S.diet = d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
+      case 'diet': S.diet = d.v; document.getElementById('dietchips').innerHTML = dietChips(); document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'sub': S.sub = S.sub === d.v ? '' : d.v; document.getElementById('subimg').innerHTML = subImg(); document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'fridge': if (S.fridge.has(d.v)) { S.fridge.delete(d.v); delete S.fqty[d.v]; } else S.fridge.add(d.v); return refreshFridge(true);
       case 'fqty': S.fqty[d.v] = Math.max(1, Math.min(99, qtyOf(d.v) + Number(d.d))); return refreshFridge(false);
@@ -1425,7 +1426,20 @@ Directions:
 
   // ------------------------------------------------------------------ start
   async function init() {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      // Check for a new version every time the app opens or comes back to the front, then reload once it is ready.
+      const hadController = !!navigator.serviceWorker.controller;
+      let pending = false;
+      const reloadNow = () => { if (/^#\/(edit|combo-new)/.test(location.hash)) { pending = true; return; } location.reload(); };
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+        const check = () => reg.update().catch(() => {});
+        check();
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+        setInterval(check, 30 * 60 * 1000);
+      }).catch(() => {});
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadNow(); });
+      window.addEventListener('hashchange', () => { if (pending && !/^#\/(edit|combo-new)/.test(location.hash)) location.reload(); });
+    }
     if (!S.token) return render();
     try {
       S.user = await rpc('rb_me', T());
