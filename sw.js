@@ -1,5 +1,5 @@
 // Keeps the app opening even with a weak connection. Network first, saved copy as backup.
-const CACHE = 'cremcipe-v6';
+const CACHE = 'cremcipe-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {

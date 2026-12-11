@@ -14,7 +14,31 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').trim().toLowerCase();
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-  const disp = s => cap(s).replace(/ alt$/, ' Alt');
+  // ---- standard measurements + Title Case for ingredients
+  const SMALLW = new Set(['and', 'or', 'of', 'a', 'an', 'the', 'to', 'in', 'on', 'for', 'with', 'per', 'at', 'by', 'from', 'but', 'nor', 'as']);
+  const UNITW = new Set(['tsp', 'oz', 'lb', 'g', 'kg', 'ml', 'l', 'qt', 'pt', 'gal', 'pkg', 'fl']);
+  const MEAS = [
+    [/\b(?:tablespoons?|tbsps?|tbs|tblsp|tbl)\b\.?/gi, 'Tbsp'], [/\b(?:teaspoons?|tsps?)\b\.?/gi, 'tsp'],
+    [/(\d)\s*T\b\.?/g, '$1 Tbsp'], [/(\d)\s*t\b\.?/g, '$1 tsp'], [/(\d)\s*c\b\.?/gi, '$1 cup'],
+    [/\b(?:fluid ounces?|fl\.? ?ozs?)\b\.?/gi, 'fl oz'], [/\b(?:ounces?|ozs?)\b\.?/gi, 'oz'], [/\b(?:pounds?|lbs?)\b\.?/gi, 'lb'],
+    [/\b(?:kilograms?|kilos?|kgs?)\b\.?/gi, 'kg'], [/\b(?:grams?|gms?)\b\.?/gi, 'g'],
+    [/\b(?:milliliters?|millilitres?|mls)\b\.?/gi, 'ml'], [/\b(?:liters?|litres?)\b\.?/gi, 'l'],
+    [/\bquarts?\b\.?/gi, 'qt'], [/\bpints?\b\.?/gi, 'pt'], [/\bgallons?\b\.?/gi, 'gal'], [/\b(?:packages?|pkgs?)\b\.?/gi, 'pkg'],
+    [/\blg\b\.?/gi, 'large'], [/\bmed\b\.?/gi, 'medium'], [/\bsm\b\.?/gi, 'small']
+  ];
+  const stdMeasure = s => MEAS.reduce((t, m) => t.replace(m[0], m[1]), String(s || ''));
+  const titleCase = s => String(s || '').replace(/(^|[\s(\-\/])([A-Za-zÀ-ÿ])([A-Za-zÀ-ÿ'’]*)/g, (m, p, f, r, off) => {
+    const w = (f + r).toLowerCase();
+    if (UNITW.has(w) || w === 'tbsp') return m;
+    if (SMALLW.has(w) && off > 0) return p + w;
+    return p + f.toUpperCase() + r;
+  });
+  const fmtIng = s => titleCase(stdMeasure(s).replace(/\s+/g, ' ').trim());
+  const fmtStep = s => stdMeasure(s);
+  const QTY_BOLD = /^([\d½¼¾⅓⅔][\d\s\/.\-–½¼¾⅓⅔]*(?:\([^)]*\)\s*)?(?:(?:Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b)?)/;
+  const ingHtml = s => { const t = fmtIng(s), m = t.match(QTY_BOLD); return m ? '<b>' + esc(m[1].trimEnd()) + '</b>' + esc(t.slice(m[1].trimEnd().length)) : esc(t); };
+
+  const disp = s => titleCase(s).replace(/ alt$/i, ' Alt');
   // Menu icons (assets/nav-<name>.png, emoji if the file is missing). Used in the bottom menu and next to page titles.
   const NAVEMOJI = { recipes: '📖', fridge: '🧊', combos: '🥣', admin: '⭐' };
   const navImg = (name, cls) => `<img class="${cls}" src="assets/nav-${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${NAVEMOJI[name]}</span>'">`;
@@ -35,14 +59,14 @@
     ['ground chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['ground turkey alt', 'Plant-Based Proteins', 'protein', 'p'],
     ['ground pork alt', 'Plant-Based Proteins', 'protein', 'p'], ['chicken alt', 'Plant-Based Proteins', 'protein', 'p'], ['beef steak alt', 'Plant-Based Proteins', 'protein', 'p'],
     ['sausage alt', 'Plant-Based Proteins', 'protein', 'p'], ['bacon alt', 'Plant-Based Proteins', 'protein', 'p'], ['shrimp alt', 'Plant-Based Proteins', 'protein', 'p'], ['fish alt', 'Plant-Based Proteins', 'protein', 'p'],
-    ['chorizo alt', 'Plant-Based Proteins', 'protein', 'p'], ['chorizo', 'Animal Proteins', 'protein', 'm'],
+    ['chorizo alt', 'Plant-Based Proteins', 'protein', 'p'], ['pork alt', 'Plant-Based Proteins', 'protein', 'p'], ['turkey alt', 'Plant-Based Proteins', 'protein', 'p'], ['chorizo', 'Animal Proteins', 'protein', 'm'],
     ['ground chicken', 'Animal Proteins', 'protein', 'm'], ['ground pork', 'Animal Proteins', 'protein', 'm'], ['ground beef', 'Animal Proteins', 'protein', 'm'], ['beef steak', 'Animal Proteins', 'protein', 'm'], ['beef', 'Animal Proteins', 'protein', 'm'],
     ['chicken', 'Animal Proteins', 'protein', 'm'], ['ground turkey', 'Animal Proteins', 'protein', 'm'], ['pork', 'Animal Proteins', 'protein', 'm'],
     ['sausage', 'Animal Proteins', 'protein', 'm'], ['bacon', 'Animal Proteins', 'protein', 'm'], ['shrimp', 'Animal Proteins', 'protein', 'm'],
     ['fish', 'Animal Proteins', 'protein', 'm'], ['taco meat', 'Animal Proteins', 'protein', 'm'],
-    ['chickpeas', 'Plant-Based Proteins', 'legumes'], ['black beans', 'Plant-Based Proteins', 'legumes'], ['white beans', 'Plant-Based Proteins', 'legumes'],
-    ['kidney beans', 'Plant-Based Proteins', 'legumes'], ['pinto beans', 'Plant-Based Proteins', 'legumes'],
-    ['red lentils', 'Plant-Based Proteins', 'legumes'], ['brown lentils', 'Plant-Based Proteins', 'legumes'], ['green lentils', 'Plant-Based Proteins', 'legumes'],
+    ['chickpeas', 'Legumes', 'legumes'], ['black beans', 'Legumes', 'legumes'], ['white beans', 'Legumes', 'legumes'],
+    ['kidney beans', 'Legumes', 'legumes'], ['pinto beans', 'Legumes', 'legumes'],
+    ['red lentils', 'Legumes', 'legumes'], ['brown lentils', 'Legumes', 'legumes'], ['green lentils', 'Legumes', 'legumes'],
     ['tomato', 'Vegetables', 'tomato'], ['heirloom tomato', 'Vegetables', 'tomato'], ['roma tomato', 'Vegetables', 'tomato'],
     ['beefsteak tomato', 'Vegetables', 'tomato'], ['cherry tomato', 'Vegetables', 'tomato'], ['canned tomatoes', 'Vegetables', 'tomato'],
     ['onion', 'Vegetables', 'onion'], ['yellow onion', 'Vegetables', 'onion'], ['red onion', 'Vegetables', 'onion'],
@@ -92,13 +116,14 @@
     ['taco seasoning', 'Spices & Herbs', 'taco seasoning'], ['coriander', 'Spices & Herbs', 'coriander'],
     ['aleppo pepper', 'Spices & Herbs', 'aleppo pepper'], ['celery seed', 'Spices & Herbs', 'celery seed'],
     ['turmeric', 'Spices & Herbs', 'turmeric'], ['cinnamon', 'Spices & Herbs', 'cinnamon'], ['curry powder', 'Spices & Herbs', 'curry powder'],
-    ['vegetable broth', 'Pantry & Other', 'broth'], ['chicken broth', 'Pantry & Other', 'broth'], ['vegetable bouillon', 'Pantry & Other', 'broth'],
+    ['vegetable broth', 'Pantry & Other', 'broth'], ['chicken broth', 'Pantry & Other', 'broth'], ['beef broth', 'Pantry & Other', 'broth'], ['vegetable stock', 'Pantry & Other', 'broth'], ['chicken stock', 'Pantry & Other', 'broth'], ['beef stock', 'Pantry & Other', 'broth'],
+    ['vegetable bouillon', 'Pantry & Other', 'bouillon'], ['chicken bouillon', 'Pantry & Other', 'bouillon'], ['beef bouillon', 'Pantry & Other', 'bouillon'],
     ['tomato paste', 'Pantry & Other', 'tomato paste'],
     ['marinara sauce', 'Pantry & Other', 'tomato sauce'], ['tomato sauce', 'Pantry & Other', 'tomato sauce'], ['pasta sauce', 'Pantry & Other', 'tomato sauce'],
     ['mayonnaise', 'Pantry & Other', 'mayonnaise'], ['tahini', 'Pantry & Other', 'tahini'], ['pickled jalapeños', 'Pantry & Other', 'pickled jalapeños'],
     ['soy sauce', 'Pantry & Other', 'soy sauce'], ['vinegar', 'Pantry & Other', 'vinegar'], ['green tea bag', 'Pantry & Other', 'green tea bag']
   ];
-  const FCATS = ['Animal Proteins', 'Plant-Based Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs', 'Grains & Baking', 'Pantry & Other', 'Spices & Herbs'];
+  const FCATS = ['Animal Proteins', 'Plant-Based Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs', 'Grains & Baking', 'Legumes', 'Pantry & Other', 'Spices & Herbs'];
   const ENTRY = {}; const SWAPS = {};
   TAX.forEach(t => {
     const e = { label: t[0], cat: t[1], group: t[2], flag: t[3] || '' };
@@ -108,9 +133,9 @@
   ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['ground beef alt'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
   const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
   // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
-  const ANIMALS = ['bacon', 'beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
-  const animalOf = l => { for (const a of ANIMALS) if (l.includes(a)) return a; return l === 'taco meat' ? 'beef' : 'zzz'; };
-  const skey = l => { const e = ENTRY[l]; return e && e.group === 'protein' ? animalOf(l) + '|' + l : l; };
+  const ANIMALS = ['beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
+  const animalOf = l => { if (l.includes('bacon')) return 'pork'; for (const a of ANIMALS) if (l.includes(a)) return a; return l === 'taco meat' ? 'beef' : 'zzz'; };
+  const skey = l => { const e = ENTRY[l]; if (!(e && e.group === 'protein')) return l; if (e.flag === 'p') return / alt$/.test(l) ? '1|' + animalOf(l) + '|' + l : '0|' + l; return animalOf(l) + '|' + l; };
   const scmp = (a, b) => skey(a).localeCompare(skey(b));
   const MEATS = TAX.filter(x => x[3] === 'm').map(x => x[0]).sort();
   const PLANTS = TAX.filter(x => x[3] === 'p').map(x => x[0]).sort();
@@ -120,7 +145,7 @@
     ['tomato', 'tomato'], ['tortilla', 'tortilla'], ['flour', 'flour'], ['onion', 'onion'], ['shallot', 'onion'], ['bell pepper', 'bell pepper'],
     ['pickled'], ['jalape', 'hot pepper'], ['serrano', 'hot pepper'], ['chili pepper', 'hot pepper'], ['squash', 'summer squash'],
     ['zucchini', 'summer squash'], ['potato', 'potato'], ['cheese', 'cheese'], ['milk', 'milk'], ['cream', 'cream'], ['butter', 'butter'],
-    ['lentil', 'legumes'], ['chickpea', 'legumes'], ['beans', 'legumes'], ['broth', 'broth'], ['stock', 'broth'], ['bouillon', 'broth'], ['noodle', 'pasta'],
+    ['lentil', 'legumes'], ['chickpea', 'legumes'], ['beans', 'legumes'], ['bouillon', 'bouillon'], ['bullion', 'bouillon'], ['boullion', 'bouillon'], ['broth', 'broth'], ['stock', 'broth'], ['noodle', 'pasta'],
     ['pasta', 'pasta'], ['rice', 'rice'], ['bread', 'bread'], ['lemon', 'citrus'], ['lime', 'citrus'], ['sugar', 'sweetener'], ['yeast', 'yeast']
   ].map(k => [new RegExp('(^|[^a-z])' + k[0]), k[1]]);
   const groupCache = {};
@@ -139,7 +164,8 @@
     if (/powder|seasoning|flakes|cumin|paprika|oregano|basil|thyme|parsley|cilantro|chive|coriander|cayenne|spice|herb|seed|salt/.test(n)) return 'Spices & Herbs';
     if (/broth|stock|bouillon|sauce|paste|oil|vinegar|extract|juice|water|tea/.test(n)) return 'Pantry & Other';
     if (/beef|chicken|pork|turkey|sausage|bacon|shrimp|fish|steak|chorizo|lamb|meat/.test(n)) return 'Animal Proteins';
-    if (/tofu|tempeh|seitan|bean|lentil|chickpea/.test(n)) return 'Plant-Based Proteins';
+    if (/bean|lentil|chickpea/.test(n)) return 'Legumes';
+    if (/tofu|tempeh|seitan/.test(n)) return 'Plant-Based Proteins';
     if (/flour|sugar|yeast|bread|pasta|noodle|rice|fries|starch/.test(n)) return 'Grains & Baking';
     if (/cheese|cream|milk|butter|egg|yogurt/.test(n)) return 'Dairy & Eggs';
     if (/pepper|squash|potato|carrot|leek|onion|garlic|greens|cabbage|tomato|zucchini|eggplant/.test(n)) return 'Vegetables';
@@ -431,6 +457,7 @@
           <p style="margin:4px 0 8px"><span class="badge ${u.role === 'admin' ? 'good' : ''}">${u.role === 'admin' ? 'Admin' : 'Viewer'}</span></p>
           <p class="small muted" style="margin:0 0 10px">${hh ? 'Household: ' + hh : 'No household yet'}</p>
           ${adminLine}
+          <button class="ghost" data-go="username" style="width:100%;margin-bottom:6px">Change username</button>
           <button class="ghost" data-act="logout" style="width:100%;margin-top:8px">Log out</button>
         </div></div></header>
       ${S.offline ? '<div class="offline">Offline - showing your saved recipes</div>' : ''}`;
@@ -483,7 +510,7 @@
     const subs = distinctSubs();
     return `<div class="chips">${['All', ...CATS].map(c => `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="cat" data-v="${c}">${c}</button>`).join('')}</div>
       <div class="chips">${[['', 'Any diet'], ['vegetarian', 'Vegetarian'], ['vegan', 'Vegan']].map(d => `<button class="chip diet ${S.diet === d[0] ? 'on' : ''}" data-act="diet" data-v="${d[0]}">${d[1]}</button>`).join('')}</div>
-      ${subs.length ? `<div class="chips">${subs.map(s => `<button class="chip sub ${S.sub === s ? 'on' : ''}" data-act="sub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}`;
+      ${subs.length ? `<details class="subs" ${S.subOpen ? 'open' : ''}><summary>Subcategories${S.sub ? ': <b>' + esc(S.sub) + '</b>' : ''}</summary><div class="chips">${subs.map(s => `<button class="chip sub ${S.sub === s ? 'on' : ''}" data-act="sub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div></details>` : ''}`;
   }
   const subImg = () => {
     if (!S.sub) return '';
@@ -522,11 +549,11 @@
     items.forEach(({ i, c }) => {
       if (many && c !== last) { html += `<li class="ing-cat">${esc(FCATS[c] || 'Other')}</li>`; last = c; }
       const k = r.id + '|' + i.id, sw = S.swaps[k];
-      html += `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${esc(i.text)}${sw ? ` <span class="swapped">→ ${esc(disp(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ` <span class="star">${ic('star', '★')} required</span>` : ''}</span></label>${swapUI(r, i)}</li>`;
+      html += `<li><label><input type="checkbox" data-key="${esc(k)}" ${S.checks.has(k) ? 'checked' : ''}><span>${ingHtml(i.text)}${sw ? ` <span class="swapped">→ ${esc(disp(sw))}</span>` : ''}${isAdmin() && i.required && !isPantry(i.name) ? ` <span class="star">${ic('star', '★')} required</span>` : ''}</span></label>${swapUI(r, i)}</li>`;
     });
     return html + '</ul>';
   }
-  const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
+  const steps = d => (d && d.length) ? `<ol class="steps">${d.map(s => `<li>${esc(fmtStep(s))}</li>`).join('')}</ol>` : '<p class="muted">No directions yet.</p>';
   const paras = t => String(t || '').split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
   function meatSwapUsed(r) {
     return (r.sections || []).some(sec => (sec.ingredients || []).some(i => {
@@ -564,6 +591,7 @@
     const seen = new Set(items.map(i => i.label)), covered = new Set(items.map(i => i.group));
     S.recipes.forEach(r => (r.sections || []).forEach(s => (s.ingredients || []).forEach(i => {
       const n = norm(i.name); if (!n || isPantry(n) || seen.has(n)) return;
+      if (ENTRY[n] && ENTRY[n].label !== n) return;
       const g = groupOf(n).group; if (g !== n && covered.has(g)) return;
       seen.add(n); items.push({ label: n, cat: guessCat(n), group: g, flag: '' });
     })));
@@ -701,10 +729,23 @@
     S.adminLoading = false;
     if (route().name === 'admin') render();
   }
+  views.username = () => {
+    const u = S.user;
+    return `<p><button class="ghost tiny" data-go="recipes">${ic('back', '←')} Back</button></p><h1>Change username</h1>
+      <form id="f-username" class="card" autocomplete="off">
+        <p>Your username now: <b>${esc(u.username)}</b></p>
+        ${u.username_requested ? `<p class="msg ok small">Waiting for an admin to approve: <b>${esc(u.username_requested)}</b>. You can send a new request to replace it.</p>` : ''}
+        <label class="field">New username<input type="text" id="un-new" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+        <label class="field">Your PIN (to confirm it's you)<input type="password" id="un-pin" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+        <button type="submit">${u.role === 'admin' ? 'Change username' : 'Send request'}</button>
+        <p class="muted small">${u.role === 'admin' ? 'As an admin, this changes right away.' : 'An admin will approve it. Your recipes and votes stay with you.'}</p>
+      </form>`;
+  };
+
   views.admin = () => {
     if (!isAdmin()) return '<p class="empty">Admins only.</p>';
     if (S.admin === null) return '<p class="empty">Loading...</p>';
-    const reqA = S.admin.filter(u => u.admin_requested), reqR = S.admin.filter(u => u.reset_requested);
+    const reqA = S.admin.filter(u => u.admin_requested), reqR = S.admin.filter(u => u.reset_requested), reqU = S.admin.filter(u => u.username_requested);
     const row = (u, btns) => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><b>${esc(u.username)}</b><span class="row">${btns}</span></div>`;
     const hh = S.households || [], inHH = {};
     hh.forEach(h => h.members.forEach(m => { (inHH[m.id] = inHH[m.id] || []).push(h.name); }));
@@ -718,9 +759,11 @@
             ${free.length ? `<div class="row" style="flex-wrap:nowrap"><select id="add-${esc(h.id)}">${free.map(u => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('')}</select><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button></div>` : ''}</div>`;
         }).join('') : '<p class="muted">No households yet. Create one above, then add people to it.</p>'}</div>
       <div class="card"><h2>Admin requests</h2>${reqA.length ? reqA.map(u => row(u, `<button class="tiny" data-act="adm-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="adm-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}</div>
+      <div class="card"><h2>Username change requests</h2>${reqU.length ? reqU.map(u => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><span><b>${esc(u.username)}</b> → <b>${esc(u.username_requested)}</b></span><span class="row"><button class="tiny" data-act="un-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="un-no" data-id="${esc(u.id)}">Decline</button></span></div>`).join('') : '<p class="muted">None waiting.</p>'}</div>
       <div class="card"><h2>PIN reset requests</h2>${reqR.length ? reqR.map(u => row(u, `<button class="tiny" data-act="reset-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="reset-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}
         <p class="muted small">After approval, that person is asked for a new PIN (twice) at their next log in.</p></div>
       <div class="card"><h2>Everyone</h2>${S.admin.map(u => row(u, `<span class="muted small">${u.role}${inHH[u.id] ? ' · ' + esc(inHH[u.id].join(', ')) : ' · no household'}${u.must_reset ? ' · reset pending' : ''}</span>
+        <button class="ghost tiny" data-act="rename" data-id="${esc(u.id)}" data-name="${esc(u.username)}">Rename</button>
         <button class="ghost tiny" data-act="role" data-id="${esc(u.id)}" data-role="${u.role === 'admin' ? 'viewer' : 'admin'}">Make ${u.role === 'admin' ? 'viewer' : 'admin'}</button>`)).join('')}</div>`;
   };
 
@@ -807,8 +850,8 @@
     if (!e.name.trim()) throw new Error('Give the recipe a name.');
     if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
-      id: s.id, title: s.title.trim() || 'Main', directions: s.directions,
-      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: i.text.trim(), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)), alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
+      id: s.id, title: s.title.trim() || 'Main', directions: (s.directions || []).map(fmtStep),
+      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: fmtIng(i.text), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)), alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
     }));
     const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
     const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
@@ -850,6 +893,15 @@
     e.preventDefault();
     const id = e.target.id;
     if (id === 'edit') return guard(saveEditor);
+    if (id === 'f-username') return guard(async () => {
+      const nn = document.getElementById('un-new').value.trim(), pin = document.getElementById('un-pin').value;
+      if (!nn) throw new Error('Type the new username.');
+      if (!pinOk(pin)) throw new Error('Type your PIN (4 to 8 numbers).');
+      S.user = await rpc('rb_request_username', { p_token: S.token, p_new: nn, p_pin: pin });
+      lsSet('rb_user', JSON.stringify(S.user));
+      toast(S.user.role === 'admin' ? 'Username changed' : 'Request sent');
+      location.hash = '#/recipes';
+    });
     if (id && id.startsWith('f-')) return authGuard(() => onAuthSubmit(id));
   });
 
@@ -859,6 +911,8 @@
     else if (t.id === 'fq') { S.fq = t.value; document.getElementById('fchips').innerHTML = fridgeChips(); }
     else if (t.id === 'ctitle' && S.draft) S.draft.title = t.value;
     else if (t.dataset && t.dataset.f === 'dirs' && !e.isComposing) renumber(t);
+    else if (t.dataset && t.dataset.f === 'itext') { showSug(t); prefillName(t); }
+    else if (t.dataset && t.dataset.f === 'iname') delete t.dataset.auto;
   });
 
   document.addEventListener('change', e => {
@@ -933,6 +987,8 @@
     if (el.classList && el.classList.contains('fcat')) { el.open ? S.fopen.add(el.dataset.fcat) : S.fopen.delete(el.dataset.fcat); }
   }, true);
 
+  document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); });
+  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.subs')) S.subOpen = e.target.open; }, true);
   document.addEventListener('click', e => {
     if (!e.target.closest('.usermenu')) { const m = document.getElementById('umenu'); if (m) m.classList.add('hide'); }
     const goEl = e.target.closest('[data-go]');
@@ -944,9 +1000,60 @@
   // no pinch-zoom
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 
+  // ---- ingredient suggestions while typing in the recipe editor
+  const QTY_RE = /^[\d\s\/.\-½¼¾⅓⅔]*(?:(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|kg|ml|l|cans?|bags?|cloves?|pinch(?:es)?|large|medium|small|bunch(?:es)?|of)\b\s*)*/i;
+  function ingSuggestions(q) {
+    const set = new Set(Object.keys(ENTRY).filter(k => ENTRY[k].label === k));
+    const add = i => { const n = norm(i.name || guessName(i.text || '')); if (n && n.length > 1) set.add(n); };
+    (S.recipes || []).forEach(r => (r.sections || []).forEach(s => (s.ingredients || []).forEach(add)));
+    if (S.editor) (S.editor.sections || []).forEach(s => (s.ingredients || []).forEach(add));
+    return [...set].filter(l => l.includes(q) && l !== q).sort((x, y) => (y.startsWith(q) - x.startsWith(q)) || x.localeCompare(y)).slice(0, 8);
+  }
+  function showSug(input) {
+    const row = input.closest('.ing-row'); if (!row) return;
+    const old = row.querySelector('.sugs'); if (old) old.remove();
+    const q = norm(input.value.replace(QTY_RE, '').trim());
+    if (!q) return;
+    const list = ingSuggestions(q);
+    if (!list.length) return;
+    const box = document.createElement('div'); box.className = 'sugs';
+    box.innerHTML = list.map(l => `<button type="button" class="chip sug" data-act="sug" data-v="${esc(l)}">${esc(disp(l))}</button>`).join('');
+    input.after(box);
+  }
+  function cupboardMatch(text) {
+    const t = ' ' + norm(String(text).replace(QTY_RE, '')).replace(/[^a-zà-ÿ' ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    let best = '';
+    const seen = new Set();
+    const cands = fridgeItems().map(i => [i.label, i.label]).concat(Object.keys(ENTRY).map(k => [k, ENTRY[k].label]));
+    for (const [k, lab] of cands) {
+      if (!k || seen.has(k) || isPantry(k) || k.length <= best.length) continue;
+      seen.add(k);
+      const forms = [k, k + 's', k + 'es', k.replace(/ies$/, 'y'), k.replace(/es$/, ''), k.replace(/s$/, '')];
+      if (forms.some(f => f && t.includes(' ' + f + ' '))) best = lab;
+    }
+    return best;
+  }
+  function prefillName(inp) {
+    const row = inp.closest('.ing-row'); if (!row) return;
+    const nm = row.querySelector('[data-f="iname"]'); if (!nm) return;
+    if (nm.value.trim() && !nm.dataset.auto) return;
+    const m = cupboardMatch(inp.value);
+    if (m) { nm.value = m; nm.dataset.auto = '1'; } else if (nm.dataset.auto) { nm.value = ''; delete nm.dataset.auto; }
+  }
+  function pickSug(el) {
+    const row = el.closest('.ing-row'); if (!row) return;
+    const inp = row.querySelector('[data-f="itext"]'), nm = row.querySelector('[data-f="iname"]');
+    const prefix = (inp.value.match(QTY_RE) || [''])[0];
+    inp.value = prefix + el.dataset.v;
+    if (nm && (!nm.value.trim() || nm.dataset.auto)) { nm.value = el.dataset.v; nm.dataset.auto = '1'; }
+    const b = row.querySelector('.sugs'); if (b) b.remove();
+    inp.focus();
+  }
+
   function handleAct(el) {
     const d = el.dataset, act = d.act;
     switch (act) {
+      case 'sug': return pickSug(el);
       case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
       case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('subimg').innerHTML = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
@@ -997,6 +1104,14 @@
       });
       case 'adm-yes': case 'adm-no': return guard(async () => { await rpc('rb_admin_resolve_admin', { p_token: S.token, p_user_id: d.id, p_approve: act === 'adm-yes' }); await loadAdmin(); });
       case 'reset-yes': case 'reset-no': return guard(async () => { await rpc('rb_admin_resolve_reset', { p_token: S.token, p_user_id: d.id, p_approve: act === 'reset-yes' }); await loadAdmin(); });
+      case 'un-yes': case 'un-no': return guard(async () => { await rpc('rb_admin_resolve_username', { p_token: S.token, p_user_id: d.id, p_approve: act === 'un-yes' }); await loadAdmin(); });
+      case 'rename': return guard(async () => {
+        const nn = (window.prompt('New username for ' + d.name + ':', d.name) || '').trim();
+        if (!nn || nn === d.name) return;
+        await rpc('rb_admin_rename', { p_token: S.token, p_user_id: d.id, p_new: nn });
+        if (d.id === S.user.id) S.user = await rpc('rb_me', T());
+        toast('Username changed'); await loadAdmin();
+      });
       case 'role': return guard(async () => { await rpc('rb_admin_set_role', { p_token: S.token, p_user_id: d.id, p_role: d.role }); await loadAdmin(); });
       case 'hh-create': return guard(async () => {
         const name = (document.getElementById('hhname') || {}).value || '';

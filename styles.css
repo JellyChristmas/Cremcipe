@@ -214,3 +214,14 @@ body { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 
 #subimg { flex: 1; display: flex; justify-content: flex-start; padding-left: 8px; }
 .subimg { height: 56px; width: auto; max-width: 100%; border-radius: 10px; object-fit: contain; }
+
+.sugs { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.sugs .sug { padding: 4px 12px; font-size: max(.85rem, 10pt); cursor: pointer; }
+
+.nav button.on { font-weight: 800; }
+details.subs { margin: 0 0 10px; }
+details.subs > summary { cursor: pointer; list-style: none; display: inline-block; padding: 6px 14px; border-radius: 999px; background: var(--sky); color: var(--ink); font-size: max(.9rem, 10pt); }
+details.subs > summary::-webkit-details-marker { display: none; }
+details.subs > summary::after { content: ' ▾'; }
+details.subs[open] > summary::after { content: ' ▴'; }
+details.subs .chips { margin: 8px 0 0; }
