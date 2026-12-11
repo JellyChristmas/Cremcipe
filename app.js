@@ -50,7 +50,7 @@
   const navImg = (name, cls) => `<img class="${cls}" src="assets/nav-${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${NAVEMOJI[name]}</span>'">`;
   // Small icons you can replace with your own files: assets/bell.png, close.png, back.png, arrow-down.png, star.png (emoji/symbol if missing).
   const ic = (name, fb) => `<img class="ic ic-${name}" src="assets/${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${fb}</span>'">`;
-  const pageH = (name, text) => `<h1 class="page-h">${navImg(name, 'hico')}<span>${text}</span></h1>`;
+  const pageH = (name, text) => `<h1 class="page-h"><span>${text}</span></h1>`;
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
   const clone = o => JSON.parse(JSON.stringify(o));
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -254,7 +254,7 @@
   const S = {
     token: lsGet('rb_token'), user: null, recipes: [], combos: [], checks: new Set(), notifs: [], unread: 0, households: [], offline: false,
     auth: { mode: 'login', username: '', msg: null },
-    q: '', cat: 'All', sub: '', diet: '', fridge: new Set(), fqty: {}, fq: '', fopen: new Set(), swaps: {},
+    q: '', cat: 'All', sub: '', diet: '', fridge: new Set(), fqty: {}, reviews: {}, fq: '', fopen: new Set(), swaps: {},
     draft: null, editor: null, editorKey: null, admin: null, adminLoading: false, lastRoute: null, lastArg: null
   };
 
@@ -353,7 +353,7 @@
     lsSet('rb_token', S.token); lsSet('rb_user', JSON.stringify(S.user));
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
     await loadAll();
-    S.fridge = new Set(); S.fqty = {}; S.admin = null; S.swaps = {};
+    S.fridge = new Set(); S.fqty = {}; S.reviews = {}; S.admin = null; S.swaps = {};
     location.hash = '#/recipes';
     render();
   }
@@ -498,6 +498,19 @@
       return (r.sections || []).some(s => (s.ingredients || []).some(i => norm(i.text).includes(q) || norm(i.name).includes(q)));
     });
   }
+  const tagsLite = r => (r.diet ? `<span class="tag diet">${r.diet === 'vegan' ? 'Vegan' : 'Vegetarian'}</span> ` : '') +
+    ((r.subcategories || [])[0] ? `<span class="tag sub">${esc(r.subcategories[0])}</span>` : '');
+  const myHH = () => ((S.user && S.user.households) || []).map(h => h.id);
+  const untestedState = r => {
+    if (!r.untested) return '';
+    const th = r.tested_households || [], mine = myHH();
+    if (th.some(h => mine.includes(h))) return '';
+    return th.length ? 'reviewed' : 'untested';
+  };
+  const ribbonHtml = r => {
+    const st = untestedState(r); if (!st) return '';
+    return `<span class="ribbon ico-tip ${st}" role="button" tabindex="0">${st === 'reviewed' ? 'Reviewed' : 'Untested'}<span class="tip-box">${st === 'reviewed' ? 'Someone has tried this recipe, but not you.' : 'No one has tried this recipe yet.'}</span></span>`;
+  };
   function tags(r) {
     return (r.diet ? `<span class="tag diet">${r.diet === 'vegan' ? 'Vegan' : 'Vegetarian'}</span> ` : '') +
       (r.visibility === 'household' ? `<span class="tag house">Household${r.household_name ? ': ' + esc(r.household_name) : ''}</span> ` : '') +
@@ -508,7 +521,7 @@
     const list = filteredRecipes();
     if (!list.length) return '<p class="empty">No recipes here yet.</p>';
     return list.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">
-      ${r.untested ? '<span class="ribbon">Untested</span>' : ''}
+      ${ribbonHtml(r)}
       <h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
       <div class="muted" style="margin-top:6px">${[r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time, r.servings && 'Serves ' + r.servings].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('');
   }
@@ -567,6 +580,42 @@
     }));
   }
 
+  // ---- reviews
+  const canContribute = () => isAdmin() || myHH().length > 0;
+  const STAR_FB = { on: '★', five: '★', off: '☆' };
+  const starImg = (kind, cls) => {
+    const f = { on: 'star.png', five: '5star.png', off: 'grey-star.png' }[kind];
+    return `<img class="${cls || 'sico'}" src="assets/${f}" alt="" onerror="this.outerHTML='<span class=&quot;emo star-${kind}&quot;>${STAR_FB[kind]}</span>'">`;
+  };
+  const starRow = (n, btn) => [1, 2, 3, 4, 5].map(i => {
+    const img = starImg(i <= n ? (i === 5 ? 'five' : 'on') : 'off');
+    return btn ? `<button type="button" class="starbtn" data-act="rv-star" data-n="${i}" aria-label="${i} star${i > 1 ? 's' : ''}">${img}</button>` : img;
+  }).join('');
+  function reviewsHtml(r) {
+    const list = S.reviews[r.id];
+    if (!list) {
+      if (!S.revLoading) S.revLoading = {};
+      if (!S.revLoading[r.id]) {
+        S.revLoading[r.id] = true;
+        rpc('rb_get_reviews', { p_token: S.token, p_recipe_id: r.id }).then(x => { S.reviews[r.id] = x; }).catch(() => { S.reviews[r.id] = []; })
+          .then(() => { delete S.revLoading[r.id]; if (location.hash === '#/recipe/' + r.id) render(); });
+      }
+      return '<div class="card"><h3>Reviews</h3><p class="muted">Loading...</p></div>';
+    }
+    const mine = list.find(x => x.mine);
+    const avg = list.length ? (list.reduce((s, x) => s + x.rating, 0) / list.length).toFixed(1) : '';
+    const form = myHH().length ? `<form id="f-review" data-rating="${mine ? mine.rating : 0}" data-recipe="${esc(r.id)}" style="margin-top:10px">
+        <div class="stars" id="rv-stars">${starRow(mine ? mine.rating : 0, true)}</div>
+        <textarea id="rv-comment" rows="3" maxlength="1000" placeholder="How did it turn out? (optional)">${esc(mine ? mine.comment || '' : '')}</textarea>
+        <button type="submit">${mine ? 'Update my review' : 'Post review'}</button></form>`
+      : '<p class="muted small" style="margin-top:8px">Ask an admin to add you to a household to leave reviews.</p>';
+    return `<div class="card reviews"><h3>Reviews${list.length ? ` <span class="muted small">${avg} average from ${list.length}</span>` : ''}</h3>
+      ${list.length ? list.map(x => `<div class="review"><div class="row spread"><span class="stars">${starRow(x.rating)}</span>${(x.mine || isAdmin()) ? `<button class="ghost tiny" data-act="rv-del" data-id="${esc(x.id)}" data-r="${esc(r.id)}">Delete</button>` : ''}</div>
+        <div class="small"><b>${esc(x.username)}</b>${(x.households || []).length ? ` <span class="muted">(${x.households.map(esc).join(', ')})</span>` : ''}</div>
+        ${x.comment ? `<p style="margin:4px 0 0">${esc(x.comment)}</p>` : ''}</div>`).join('') : '<p class="muted">No reviews yet.</p>'}
+      ${form}</div>`;
+  }
+
   views.recipe = id => {
     const r = S.recipes.find(x => x.id === id);
     if (!r) return '<p class="empty">Recipe not found.</p><p class="center"><button data-go="recipes">Back</button></p>';
@@ -576,7 +625,7 @@
     const swapNote = r.diet && meatSwapUsed(r) ? `<div class="banner">With your meat swap, this recipe is no longer ${r.diet}.</div>` : '';
     return `<p><button class="ghost tiny" data-go="recipes">${ic('back', '←')} All recipes</button></p>
       <h1>${esc(r.name)}</h1><div class="row">${tags(r)}</div>
-      ${r.untested ? '<div class="banner"><b>Untested</b> - found elsewhere, not made yet.</div>' : ''}
+      ${untestedState(r) === 'untested' ? '<div class="banner"><b>Untested</b> - found elsewhere, no one has tried it yet.</div>' : (untestedState(r) === 'reviewed' ? '<div class="banner"><b>Reviewed</b> - someone has tried it, but not your household yet.</div>' : '')}
       ${meta ? `<p class="muted">${meta}</p>` : ''}${r.created_by_name && r.visibility === 'household' ? `<p class="muted">Added by ${esc(r.created_by_name)}</p>` : ''}
       ${mine ? `<div class="row" style="margin:8px 0"><button class="alt tiny" data-go="edit/${esc(r.id)}">Edit</button>
         ${isAdmin() ? `<button class="ghost tiny" data-act="toggle-untested" data-id="${esc(r.id)}">${r.untested ? 'Mark as tested' : 'Mark as untested'}</button>` : ''}
@@ -588,7 +637,8 @@
         <h3>Directions</h3>${steps(sec.directions)}</div>`).join('')}
       ${r.notes ? `<div class="card notes"><h3>Notes</h3>${paras(r.notes)}</div>` : ''}
       ${r.nutrition ? `<div class="card notes"><h3>Nutrition</h3>${paras(r.nutrition)}</div>` : ''}
-      <p class="center"><button class="alt" data-act="combo-from" data-id="${esc(r.id)}">Use in a combo</button></p>`;
+      ${reviewsHtml(r)}
+      ${canContribute() ? `<p class="center"><button class="alt" data-act="combo-from" data-id="${esc(r.id)}">Use in a combo</button></p>` : ''}`;
   };
 
   // ---- What's in the fridge?
@@ -695,7 +745,7 @@
     const { counts, sel } = haveInfo();
     const recs = S.recipes.map(r => ({ r, m: scoreRecipe(r.sections, counts) })).filter(x => x.m.anyHave)
       .sort((x, y) => x.m.nsMissing - y.m.nsMissing || x.m.missing.length - y.m.missing.length || x.r.name.localeCompare(y.r.name));
-    const card = ({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
+    const card = ({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${ribbonHtml(r)}<h3>${esc(r.name)}</h3><div class="row">${tagsLite(r)}</div>
       ${m.total ? `<p class="muted small" style="margin:6px 0 0">You have ${m.total - m.missing.length} of ${m.total} ingredients.</p>` : ''}${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}${fridgeIcons(m)}</div>`;
     const can = recs.filter(x => x.m.nsMissing === 0), rest = recs.filter(x => x.m.nsMissing > 0);
     const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c))
@@ -736,12 +786,13 @@
   const VOTE = { up: ['vote-up.png', '👍', 'Thumbs up'], heart: ['vote-heart.png', '❤️', 'Heart'], neutral: ['vote-neutral.png', '😐', 'Neutral'] };
   const vico = v => `<img class="vico" src="assets/${VOTE[v][0]}" alt="" onerror="this.outerHTML='<span class=emo>${VOTE[v][1]}</span>'">`;
   function voteBtns(c) {
-    const b = (v, n) => `<button class="vote ${c.my_vote === v ? 'on' : ''}" data-act="vote" data-id="${esc(c.id)}" data-v="${v}" aria-label="${VOTE[v][2]}">${vico(v)} ${n}</button>`;
+    const b = (v, n) => `<button class="vote ${c.my_vote === v ? 'on' : ''}" data-act="vote" ${canContribute() ? '' : 'disabled'} data-id="${esc(c.id)}" data-v="${v}" aria-label="${VOTE[v][2]}">${vico(v)} ${n}</button>`;
     return `<div class="votes">${b('neutral', c.neutral)}${b('up', c.up)}${b('heart', c.heart)}</div>`;
   }
   views.combos = () => {
     const list = S.combos.map(c => ({ c, parts: resolveParts(c) })).filter(x => x.parts);
-    return `<div class="row spread">${pageH('combos', 'Combos')}<button class="alt" data-act="combo-new">+ New combo</button></div>
+    return `<div class="row spread">${pageH('combos', 'Combos')}${canContribute() ? '<button class="alt" data-act="combo-new">+ New combo</button>' : ''}</div>
+      ${canContribute() ? '' : '<p class="banner">You can look at combos here. Ask an admin to add you to a household to make combos and vote.</p>'}
       <p class="muted">Mix sections from different recipes, like the sauce from one and the filling from another. 3 thumbs up, 2 hearts, or 1 of each makes a combo show up in "What's in the fridge?".</p>
       ${list.length ? list.map(({ c, parts }) => {
         const q = comboQualifies(c);
@@ -818,8 +869,8 @@
         ${hh.length ? hh.map(h => {
           const free = S.admin.filter(u => !h.members.some(m => m.id === u.id));
           return `<div class="sec" style="margin-top:12px"><div class="row spread"><b>${esc(h.name)}</b><button class="danger tiny" data-act="hh-del" data-id="${esc(h.id)}">Delete</button></div>
-            <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)} <button class="x" data-act="hh-rm" data-h="${esc(h.id)}" data-u="${esc(m.id)}" aria-label="Remove ${esc(m.username)}">${ic('close', '✕')}</button></span>`).join('') : '<span class="muted small">No members yet.</span>'}</div>
-            ${free.length ? `<div class="row" style="flex-wrap:nowrap"><select id="add-${esc(h.id)}">${free.map(u => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('')}</select><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button></div>` : ''}</div>`;
+            <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)}</span>`).join('') : '<span class="muted small">Nobody yet</span>'}</div>
+            <div class="row" style="margin-top:8px"><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button><button class="ghost tiny" data-act="hh-rm" data-id="${esc(h.id)}">Remove</button></div></div>`;
         }).join('') : '<p class="muted">No households yet. Create one above, then add people to it.</p>'}</div>
       <div class="card"><h2>Admin requests</h2>${reqA.length ? reqA.map(u => row(u, `<button class="tiny" data-act="adm-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="adm-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}</div>
       <div class="card"><h2>Username change requests</h2>${reqU.length ? reqU.map(u => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><span><b>${esc(u.username)}</b> → <b>${esc(u.username_requested)}</b></span><span class="row"><button class="tiny" data-act="un-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="un-no" data-id="${esc(u.id)}">Decline</button></span></div>`).join('') : '<p class="muted">None waiting.</p>'}</div>
@@ -1078,6 +1129,13 @@ Directions:
     e.preventDefault();
     const id = e.target.id;
     if (id === 'edit') return guard(saveEditor);
+    if (id === 'f-review') return guard(async () => {
+      const f = document.getElementById('f-review'), n = Number(f.dataset.rating);
+      if (!n) throw new Error('Pick a star rating first.');
+      await rpc('rb_review_recipe', { p_token: S.token, p_recipe_id: f.dataset.recipe, p_rating: n, p_comment: document.getElementById('rv-comment').value });
+      delete S.reviews[f.dataset.recipe]; S.recipes = await rpc('rb_get_recipes', T());
+      toast('Thanks for the review'); render();
+    });
     if (id === 'f-username') return guard(async () => {
       const nn = document.getElementById('un-new').value.trim(), pin = document.getElementById('un-pin').value;
       if (!nn) throw new Error('Type the new username.');
@@ -1172,6 +1230,30 @@ Directions:
   }
 
   // remember which fridge categories are open (the toggle event does not bubble)
+  function pickModal(title, items, onPick) {
+    const old = document.querySelector('.modal'); if (old) old.remove();
+    const m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = `<div class="modal-card"><h3>${esc(title)}</h3><div class="chips modal-list">${items.length ? items.map(i => `<button type="button" class="chip" data-i="${esc(i.id)}">${esc(i.name)}</button>`).join('') : '<p class="muted">Nobody to show.</p>'}</div><p style="margin:12px 0 0"><button type="button" class="ghost tiny" data-close="1">Cancel</button></p></div>`;
+    m.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === m || e.target.dataset.close) return m.remove();
+      const b = e.target.closest('[data-i]'); if (b) { m.remove(); onPick(b.dataset.i); }
+    });
+    document.body.appendChild(m);
+  }
+  function placeTip(ico) {
+    const b = ico.querySelector('.tip-box'); if (!b) return;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight, w = Math.min(240, vw - 24);
+    b.style.width = w + 'px';
+    const r = ico.getBoundingClientRect();
+    b.style.left = Math.min(Math.max(12, r.right - w), vw - w - 12) + 'px'; b.style.right = 'auto';
+    b.style.top = (r.bottom + 6) + 'px';
+    const h = b.offsetHeight;
+    if (r.bottom + 6 + h > vh - 12) b.style.top = Math.max(12, r.top - 6 - h) + 'px';
+  }
+  document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('.ico-tip'); if (t) placeTip(t); });
+  window.addEventListener('scroll', () => document.querySelectorAll('.ico-tip.show').forEach(placeTip), { passive: true });
+  window.addEventListener('resize', () => document.querySelectorAll('.ico-tip.show').forEach(placeTip));
   document.addEventListener('toggle', e => {
     const el = e.target;
     if (el.classList && el.classList.contains('fcat')) { el.open ? S.fopen.add(el.dataset.fcat) : S.fopen.delete(el.dataset.fcat); }
@@ -1180,10 +1262,11 @@ Directions:
   document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.subs')) S.subOpen = e.target.open; }, true);
   document.addEventListener('click', e => {
-    if (e.target.closest('.ribbon')) { e.preventDefault(); e.stopPropagation(); return; }
-    const nq = e.target.closest('.ico-tip');
+    if (e.target.closest('.tip-box')) { e.preventDefault(); e.stopPropagation(); return; }
+    const nq = e.target.closest('.ico-tip'), open = document.querySelector('.ico-tip.show');
+    if (open && !nq) { open.classList.remove('show'); e.preventDefault(); e.stopPropagation(); return; }
     document.querySelectorAll('.ico-tip.show').forEach(x => { if (x !== nq) x.classList.remove('show'); });
-    if (nq) { e.preventDefault(); e.stopPropagation(); nq.classList.toggle('show'); return; }
+    if (nq) { e.preventDefault(); e.stopPropagation(); nq.classList.toggle('show'); placeTip(nq); return; }
     if (!e.target.closest('.usermenu')) { const m = document.getElementById('umenu'); if (m) m.classList.add('hide'); }
     const goEl = e.target.closest('[data-go]');
     const actEl = e.target.closest('[data-act]');
@@ -1248,6 +1331,8 @@ Directions:
     const d = el.dataset, act = d.act;
     switch (act) {
       case 'sug': return pickSug(el);
+      case 'rv-star': { const f = document.getElementById('f-review'); if (!f) return; f.dataset.rating = d.n; document.getElementById('rv-stars').innerHTML = starRow(Number(d.n), true); return; }
+      case 'rv-del': return guard(async () => { await rpc('rb_delete_review', { p_token: S.token, p_review_id: d.id }); delete S.reviews[d.r]; S.recipes = await rpc('rb_get_recipes', T()); render(); });
       case 'tpl-dl': return downloadTemplate();
       case 'menu': { const m = document.getElementById('umenu'); if (m) m.classList.toggle('hide'); return; }
       case 'auth': S.auth = { mode: d.mode, username: S.auth.username, msg: null }; return renderAuth();
@@ -1317,14 +1402,14 @@ Directions:
         if (!confirm('Delete this household? Its private recipes will then only be visible to admins and whoever added them.')) return;
         await rpc('rb_delete_household', { p_token: S.token, p_id: d.id }); await loadAdmin();
       });
-      case 'hh-add': return guard(async () => {
-        const u = (document.getElementById('add-' + d.id) || {}).value;
-        if (!u) return;
-        await rpc('rb_add_to_household', { p_token: S.token, p_household_id: d.id, p_user_id: u }); toast('Added'); await loadAdmin();
-      });
-      case 'hh-rm': return guard(async () => {
-        await rpc('rb_remove_from_household', { p_token: S.token, p_household_id: d.h, p_user_id: d.u }); await loadAdmin();
-      });
+      case 'hh-add': case 'hh-rm': {
+        const adding = act === 'hh-add', h = (S.households || []).find(x => x.id === d.id); if (!h) return;
+        const list = adding ? S.admin.filter(u => !h.members.some(m => m.id === u.id)).map(u => ({ id: u.id, name: u.username })) : h.members.map(m => ({ id: m.id, name: m.username }));
+        return pickModal((adding ? 'Add to ' : 'Remove from ') + h.name, list, u => guard(async () => {
+          await rpc(adding ? 'rb_add_to_household' : 'rb_remove_from_household', { p_token: S.token, p_household_id: h.id, p_user_id: u });
+          toast(adding ? 'Added' : 'Removed'); await loadAdmin();
+        }));
+      }
       // editor structure changes: save what was typed first, then change, then redraw
       case 'ing-add': collectEditor(); S.editor.sections[Number(d.s)].ingredients.push({ id: 'i' + uid(), text: '', name: '', required: false }); return render();
       case 'ing-rm': collectEditor(); S.editor.sections[Number(d.s)].ingredients.splice(Number(d.i), 1); return render();
