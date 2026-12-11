@@ -888,6 +888,7 @@
             <div class="chips" style="margin-top:8px">${h.members.length ? h.members.map(m => `<span class="chip">${esc(m.username)}</span>`).join('') : '<span class="muted small">Nobody yet</span>'}</div>
             <div class="row" style="margin-top:8px"><button class="tiny" data-act="hh-add" data-id="${esc(h.id)}">Add</button><button class="ghost tiny" data-act="hh-rm" data-id="${esc(h.id)}">Remove</button></div></div>`;
         }).join('') : '<p class="muted">No households yet. Create one above, then add people to it.</p>'}</div>
+      <div class="card"><h2>Export recipes</h2><p class="muted small">Downloads every recipe as one file. Attach it in the chat when you want me to see your latest recipes.</p><button class="alt" data-act="export-recipes">Export recipes</button></div>
       <div class="card"><h2>Admin requests</h2>${reqA.length ? reqA.map(u => row(u, `<button class="tiny" data-act="adm-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="adm-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}</div>
       <div class="card"><h2>Username change requests</h2>${reqU.length ? reqU.map(u => `<div class="row spread" style="padding:6px 0;border-bottom:1px dotted var(--sky)"><span><b>${esc(u.username)}</b> → <b>${esc(u.username_requested)}</b></span><span class="row"><button class="tiny" data-act="un-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="un-no" data-id="${esc(u.id)}">Decline</button></span></div>`).join('') : '<p class="muted">None waiting.</p>'}</div>
       <div class="card"><h2>PIN reset requests</h2>${reqR.length ? reqR.map(u => row(u, `<button class="tiny" data-act="reset-yes" data-id="${esc(u.id)}">Approve</button><button class="ghost tiny" data-act="reset-no" data-id="${esc(u.id)}">Decline</button>`)).join('') : '<p class="muted">None waiting.</p>'}
@@ -959,6 +960,17 @@ Directions:
       if (!out.name && !out.sections.length) { out.name = line; continue; }
     }
     out.notes = out.notes.trim();
+    if (!out.sections.some(s => s.ingredients.length || s.directions.length)) {
+      // No headings found: guess. Lines starting with a quantity are ingredients, numbered lines are steps.
+      const lines = String(text).replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+      if (!out.name && lines.length) out.name = lines[0].replace(/^(title|name|recipe)\s*:\s*/i, '');
+      const sec2 = { id: 's' + uid(), title: 'Main', ingredients: [], directions: [] };
+      lines.slice(1).forEach(l => {
+        if (/^(step\s*)?\d+\s*[.):]\s+\S/i.test(l)) sec2.directions.push(l.replace(/^(step\s*)?\d+\s*[.):]\s*/i, ''));
+        else if (/^[-*•·]?\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(\.\d+)?|[½¼¾⅓⅔])\s*[A-Za-z(]/.test(l)) sec2.ingredients.push(l.replace(/^[-*•·]\s*/, ''));
+      });
+      if (sec2.ingredients.length || sec2.directions.length) { out.sections = [sec2]; out.guessed = true; }
+    }
     if (!out.sections.length) newSec('Main');
     out.sections.forEach(s => {
       s.ingredients = s.ingredients.filter(Boolean).map(t => ({ id: 'i' + uid(), text: fmtIng(t), name: guessName(t), required: false }));
@@ -972,7 +984,7 @@ Directions:
     if (!rec.name && !rec.sections.some(s => s.ingredients.some(i => i.text)) && !rec.sections.some(s => s.directions.length)) { toast('Could not find a recipe in that file. Check the format tip.'); return; }
     Object.assign(e, { name: rec.name, categories: rec.categories, subcategories: rec.subcategories, servings: rec.servings, prep_time: rec.prep_time, cook_time: rec.cook_time, diet: rec.diet, notes: rec.notes, sections: rec.sections });
     render();
-    toast(warn.length ? 'Imported. Skipped unknown categories: ' + warn.join(', ') : 'Imported. Please review, then save.');
+    toast(rec.guessed ? 'Imported with a best guess, no headings found. Please check everything.' : (warn.length ? 'Imported. Skipped unknown categories: ' + warn.join(', ') : 'Imported. Please review, then save.'));
   }
   function loadPdfJs() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
@@ -1039,9 +1051,8 @@ Directions:
       <div class="small" style="margin:8px 0 2px"><b>Meat</b></div>${altGroups(g, MEATS)}
       <div class="small" style="margin:8px 0 2px"><b>Plant-based</b></div><div class="chips">${master(g, 'plant', 'Any plant-based', PLANTS)}</div>${altGroups(g, PLANTS)}</div>`;
     return `<p><button class="ghost tiny" data-act="edit-cancel">${ic('back', '←')} Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
-      ${e.id ? '' : `<div class="card import"><label class="btn-file alt">Upload a text file or PDF<input type="file" id="recfile" accept=".txt,.md,.pdf,text/plain,application/pdf" hidden></label>
+      ${e.id ? '' : `<div class="card import"><div class="row"><label class="btn-file alt">Upload a recipe<input type="file" id="recfile" accept=".txt,.md,.pdf,text/plain,application/pdf" hidden></label><button type="button" class="alt" data-act="paste-open">Paste text <span class="beta">Beta</span></button></div>
         <details class="tipcard"><summary>Recommended text file format</summary>
-          <p class="small">Save a plain .txt file like this, then upload it. PDFs with real text (not scans or photos) also work, as long as they have Ingredients and Directions headings. The form fills in and you review before saving. One recipe per file. Section names go in [brackets], so a recipe with several pots or parts can have several.</p>
           <pre class="tip">${esc(TPL_TEXT)}</pre>
           <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks, Seasonings/Spices</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
           <button type="button" class="ghost tiny" data-act="tpl-dl">Download this example</button></details></div>`}
@@ -1347,6 +1358,23 @@ Directions:
     const d = el.dataset, act = d.act;
     switch (act) {
       case 'sug': return pickSug(el);
+      case 'paste-open': {
+        const old = document.querySelector('.modal'); if (old) old.remove();
+        const m = document.createElement('div'); m.className = 'modal';
+        m.innerHTML = `<div class="modal-card"><h3>Paste a recipe <span class="beta">Beta</span></h3><p class="muted small">Paste the recipe text, ideally in the format shown in the tip card. If there are no headings, I'll guess.</p><textarea id="pastebox" rows="10" placeholder="Title&#10;Ingredients:&#10;- 2 cups flour&#10;Directions:&#10;1. Mix it" style="width:100%"></textarea><div class="row" style="margin-top:10px"><button type="button" data-paste-go="1">Import</button><button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
+        m.addEventListener('click', e => {
+          e.stopPropagation();
+          if (e.target === m || e.target.dataset.close) return m.remove();
+          if (e.target.dataset.pasteGo) { const t = document.getElementById('pastebox').value; if (t.trim().length < 5) { toast('Paste the recipe text first.'); return; } m.remove(); importText(t); }
+        });
+        document.body.appendChild(m); document.getElementById('pastebox').focus(); return;
+      }
+      case 'export-recipes': {
+        const data = S.recipes.map(r => ({ name: r.name, categories: r.categories, subcategories: r.subcategories, diet: r.diet, untested: r.untested, visibility: r.visibility, household: r.household_name || null, servings: r.servings, prep_time: r.prep_time, cook_time: r.cook_time, notes: r.notes, sections: r.sections }));
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ exported: new Date().toISOString(), recipes: data }, null, 1)], { type: 'application/json' }));
+        const el2 = document.createElement('a'); el2.href = url; el2.download = 'cremcipe-recipes.json'; document.body.appendChild(el2); el2.click(); el2.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Exported ' + data.length + ' recipes'); return;
+      }
       case 'rv-star': { const f = document.getElementById('f-review'); if (!f) return; f.dataset.rating = d.n; document.getElementById('rv-stars').innerHTML = starRow(Number(d.n), true); return; }
       case 'rv-del': return guard(async () => { await rpc('rb_delete_review', { p_token: S.token, p_review_id: d.id }); delete S.reviews[d.r]; S.recipes = await rpc('rb_get_recipes', T()); render(); });
       case 'tpl-dl': return downloadTemplate();
