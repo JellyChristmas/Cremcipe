@@ -35,7 +35,12 @@
   });
   const fmtIng = s => titleCase(stdMeasure(s).replace(/\s+/g, ' ').trim());
   const fmtStep = s => stdMeasure(s);
-  const NOREQ = () => `<span class="noreq-ic" role="button" tabindex="0" aria-label="No required ingredients set"><img src="assets/miss-required.png" alt="" onerror="this.outerHTML='\u2757'"><span class="noreq-tip">No required ingredients are set for this recipe yet, so it can't be matched to what's in your cupboard.</span></span>`;
+  const icImg = (file, fb) => `<img src="assets/${file}" alt="" onerror="this.outerHTML='${fb}'">`;
+  const fridgeIcons = m => {
+    const miss = m.missing.length ? `<span class="ico-tip" role="button" tabindex="0" aria-label="Missing items">${icImg('miss-required.png', '❗')}<span class="tip-box"><b>You're missing:</b><ul>${m.missing.map(x => `<li>${esc(x)}</li>`).join('')}</ul></span></span>` : '';
+    const ass = m.assumed.length ? `<span class="ico-tip" role="button" tabindex="0" aria-label="What we assumed">${icImg('assumption.png', 'ℹ️')}<span class="tip-box"><b>We assumed you have at least:</b><ul>${m.assumed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></span></span>` : '';
+    return miss || ass ? `<span class="ico-wrap">${ass}${miss}</span>` : '';
+  };
   const QTY_BOLD = /^([\d½¼¾⅓⅔][\d\s\/.\-–½¼¾⅓⅔]*(?:\([^)]*\)\s*)?(?:(?:Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b)?)/;
   const ingHtml = s => { const t = fmtIng(s), m = t.match(QTY_BOLD); return m ? '<b>' + esc(m[1].trimEnd()) + '</b>' + esc(t.slice(m[1].trimEnd().length)) : esc(t); };
 
@@ -249,7 +254,7 @@
   const S = {
     token: lsGet('rb_token'), user: null, recipes: [], combos: [], checks: new Set(), notifs: [], unread: 0, households: [], offline: false,
     auth: { mode: 'login', username: '', msg: null },
-    q: '', cat: 'All', sub: '', diet: '', fridge: new Set(), fq: '', fopen: new Set(), swaps: {},
+    q: '', cat: 'All', sub: '', diet: '', fridge: new Set(), fqty: {}, fq: '', fopen: new Set(), swaps: {},
     draft: null, editor: null, editorKey: null, admin: null, adminLoading: false, lastRoute: null, lastArg: null
   };
 
@@ -348,7 +353,7 @@
     lsSet('rb_token', S.token); lsSet('rb_user', JSON.stringify(S.user));
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
     await loadAll();
-    S.fridge = new Set(); S.admin = null; S.swaps = {};
+    S.fridge = new Set(); S.fqty = {}; S.admin = null; S.swaps = {};
     location.hash = '#/recipes';
     render();
   }
@@ -504,7 +509,7 @@
     if (!list.length) return '<p class="empty">No recipes here yet.</p>';
     return list.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}">
       ${r.untested ? '<span class="ribbon">Untested</span>' : ''}
-      <div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3>${reqSplit(r.sections).core.size ? '' : NOREQ()}</div><div class="row" style="margin-top:6px">${tags(r)}</div>
+      <h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
       <div class="muted" style="margin-top:6px">${[r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time, r.servings && 'Serves ' + r.servings].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('');
   }
   function catChips() {
@@ -627,44 +632,82 @@
         <div class="chips">${list.map(i => `<button class="chip ${S.fridge.has(i.label) ? 'on' : ''}" data-act="fridge" data-v="${esc(i.label)}">${esc(disp(i.label))}</button>`).join('')}</div></details>`;
     }).join('');
   }
+  const qtyOf = l => Math.max(1, Math.min(99, Number(S.fqty[l]) || 1));
   function selectedChips() {
     if (!S.fridge.size) return '';
-    return `<div class="chips">${[...S.fridge].sort().map(l => `<button class="chip on" data-act="fridge" data-v="${esc(l)}">${esc(disp(l))} ${ic('close', '✕')}</button>`).join('')}</div>`;
+    return `<div class="chips">${[...S.fridge].sort().map(l => `<span class="chip on selchip"><span class="qs"><button type="button" class="qb" data-act="fqty" data-d="-1" data-v="${esc(l)}" aria-label="Fewer">&minus;</button><span class="qn">${qtyOf(l)}</span><button type="button" class="qb" data-act="fqty" data-d="1" data-v="${esc(l)}" aria-label="More">+</button></span><button type="button" class="selname" data-act="fridge" data-v="${esc(l)}">${esc(disp(l))} ${ic('close', '✕')}</button></span>`).join('')}</div>`;
   }
   function haveInfo() {
     const items = fridgeItems(), by = {}; items.forEach(i => { by[i.label] = i; });
     const sel = [...S.fridge].map(l => by[l]).filter(Boolean);
-    return { groups: new Set(sel.map(i => i.group)), sel };
+    const counts = new Map(); sel.forEach(i => counts.set(i.group, (counts.get(i.group) || 0) + qtyOf(i.label)));
+    return { groups: new Set(sel.map(i => i.group)), sel, counts };
   }
   function needsMeatSwap(r, sel) {
     if (!r.diet) return false;
     const needsPlant = (r.sections || []).some(s => (s.ingredients || []).some(i =>
-      i.required && groupOf(i.name).group === 'protein' && groupOf(i.name).entry && groupOf(i.name).entry.flag === 'p'));
+      groupOf(i.name).group === 'protein' && groupOf(i.name).entry && groupOf(i.name).entry.flag === 'p'));
     if (!needsPlant) return false;
     const prot = sel.filter(i => i.group === 'protein');
     return prot.length > 0 && prot.every(i => i.flag === 'm');
   }
+  // First number in an ingredient's text ("1 1/2 cups ..." -> 1.5). Units are ignored on purpose.
+  function qtyNum(text) {
+    const t = String(text || '').trim(), U = { '½': .5, '¼': .25, '¾': .75, '⅓': .33, '⅔': .67 };
+    let m;
+    if ((m = t.match(/^(\d+)\s+(\d+)\/(\d+)/))) return Number(m[1]) + Number(m[2]) / Number(m[3]);
+    if ((m = t.match(/^(\d+)\s*([½¼¾⅓⅔])/))) return Number(m[1]) + U[m[2]];
+    if ((m = t.match(/^(\d+)\/(\d+)/))) return Number(m[1]) / Number(m[2]);
+    if ((m = t.match(/^([½¼¾⅓⅔])/))) return U[m[1]];
+    if ((m = t.match(/^(\d+(?:\.\d+)?)/))) return Number(m[1]);
+    return null;
+  }
+  function assumedText(text, name) {
+    const t = fmtIng(text), m = t.match(QTY_BOLD);
+    const q = m ? m[1].trim().toLowerCase() : '';
+    if (!q) return 'some ' + disp(name).toLowerCase();
+    return /[a-z]/.test(q) ? q + ' of ' + disp(name).toLowerCase() : q + ' ' + disp(name).toLowerCase();
+  }
+  // Compare what is in the fridge (counts) with everything a recipe lists. Spices never start a match.
+  function scoreRecipe(sections, counts) {
+    const by = new Map();
+    (sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
+      const n = norm(i.name) || guessName(i.text || '');
+      if (!n || isPantry(n)) return;
+      const g = groupOf(n).group, v = qtyNum(i.text);
+      let o = by.get(g);
+      if (!o) by.set(g, o = { name: n, need: 0, spice: catOf(n) === 'Spices & Herbs', qtext: null });
+      o.need += v === null ? 1 : Math.max(1, Math.ceil(v));
+      if (v !== null && !o.qtext) o.qtext = i.text;
+    }));
+    const r = { missing: [], assumed: [], nsMissing: 0, anyHave: false, total: by.size };
+    by.forEach((o, g) => {
+      const have = counts.get(g) || 0;
+      if (have > 0 && !o.spice) r.anyHave = true;
+      if (have >= o.need) { if (o.qtext) r.assumed.push(assumedText(o.qtext, o.name)); return; }
+      r.missing.push(have > 0 ? `${disp(o.name)} (need ${o.need}, you have ${have})` : disp(o.name));
+      if (!o.spice) r.nsMissing++;
+    });
+    return r;
+  }
   function fridgeResults() {
-    if (!S.fridge.size) return '<p class="empty">Pick the ingredients you have, and matching recipes will show up here.</p>';
-    const { groups, sel } = haveInfo();
-    const need = m => m.missing.length ? `<p class="need"><b>You need:</b> ${m.missing.map(x => esc(disp(x))).join(', ')}</p>` : '';
-    const recs = S.recipes.map(r => ({ r, m: fridgeMatch(r.sections, groups) })).filter(x => x.m)
-      .sort((x, y) => x.m.missing.length - y.m.missing.length || x.r.name.localeCompare(y.r.name));
+    if (!S.fridge.size) return '<p class="empty">Pick the ingredients you have, and recipes that use them will show up here.</p>';
+    const { counts, sel } = haveInfo();
+    const recs = S.recipes.map(r => ({ r, m: scoreRecipe(r.sections, counts) })).filter(x => x.m.anyHave)
+      .sort((x, y) => x.m.nsMissing - y.m.nsMissing || x.m.missing.length - y.m.missing.length || x.r.name.localeCompare(y.r.name));
+    const card = ({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
+      ${m.total ? `<p class="muted small" style="margin:6px 0 0">You have ${m.total - m.missing.length} of ${m.total} ingredients.</p>` : ''}${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}${fridgeIcons(m)}</div>`;
+    const can = recs.filter(x => x.m.nsMissing === 0), rest = recs.filter(x => x.m.nsMissing > 0);
     const combos = S.combos.filter(c => !c.promoted_recipe_id && comboQualifies(c) && resolveParts(c))
-      .map(c => ({ c, m: fridgeMatch(resolveParts(c).map(p => p.section), groups) })).filter(x => x.m);
+      .map(c => ({ c, m: scoreRecipe(resolveParts(c).map(p => p.section), counts) })).filter(x => x.m.anyHave && x.m.nsMissing === 0);
     let html = '';
-    if (recs.length) html += `<h2>You can make</h2>` + recs.map(({ r, m }) => `<div class="card tap" data-go="recipe/${esc(r.id)}">${r.untested ? '<span class="ribbon">Untested</span>' : ''}<h3>${esc(r.name)}</h3><div class="row">${tags(r)}</div>
-      ${need(m)}${needsMeatSwap(r, sel) ? `<p class="muted small" style="margin:6px 0 0">Uses your meat as a swap, so it won't be ${esc(r.diet)}.</p>` : ''}</div>`).join('');
+    if (can.length) html += `<h2>You can make</h2>` + can.map(card).join('');
     if (combos.length) html += `<h2>Community combos</h2>` + combos.map(({ c, m }) => `<div class="card tap" data-go="combos"><h3>${esc(c.title)}</h3>
       <div class="muted">${resolveParts(c).map(p => esc(p.recipe.name + ' - ' + p.section.title)).join(' + ')}</div>
-      ${need(m)}<span class="badge good">Crowd favorite</span></div>`).join('');
-    const noReq = S.recipes.filter(r => !reqSplit(r.sections).core.size).sort((x, y) => x.r ? 0 : x.name.localeCompare(y.name));
-    const noReqHtml = noReq.length ? `<h2>No required ingredients set</h2><p class="muted small">These recipes can't be matched to your fridge yet. Take a look and see if you have what you need.</p>` + noReq.map(r => `<div class="card tap" data-go="recipe/${esc(r.id)}"><div class="row spread"><h3 style="margin:0">${esc(r.name)}</h3>${NOREQ()}</div><div class="row">${tags(r)}</div></div>`).join('') : '';
-    if (!html) {
-      const anyReq = S.recipes.some(r => reqSplit(r.sections).core.size);
-      html = `<p class="empty">No full matches yet. A recipe is suggested once you have all of its required ingredients (spices and herbs are only listed as a reminder).${anyReq ? '' : (isAdmin() ? ' No recipe has required ingredients yet - edit a recipe and tick "Required" next to its key ingredients.' : ' An admin still needs to mark the required ingredients on recipes.')}</p>`;
-    }
-    return html + noReqHtml;
+      <span class="badge good">Crowd favorite</span>${fridgeIcons(m)}</div>`).join('');
+    if (rest.length) html += `<h2>${can.length ? 'Almost there' : 'Recipes that use what you picked'}</h2>` + rest.map(card).join('');
+    if (!html) html = '<p class="empty">No recipes use what you picked yet. Spices and herbs on their own do not bring up recipes.</p>';
+    return html;
   }
   views.fridge = () => `${pageH('fridge', "What's in the fridge?")}
     <p class="muted">Salt, pepper, oil and water are assumed to be on hand. Any kind counts: a recipe that needs a tomato is happy with any tomato.</p>
@@ -953,7 +996,6 @@ Directions:
             <input type="text" data-f="itext" value="${esc(g.text)}" placeholder="Ingredient, e.g. 2 cups chopped onion">
             <div class="row"><input type="text" data-f="iname" value="${esc(g.name)}" placeholder="Match name, e.g. onion" style="flex:1">
               ${pantry(g) ? '<span class="muted small">Assumed on hand</span>' : ''}
-              <label class="check small ${adm && !pantry(g) ? '' : 'hide'}"><input type="checkbox" data-f="ireq" ${g.required && !pantry(g) ? 'checked' : ''}>Required</label>
               <label class="check small"><input type="checkbox" data-f="ialt" ${g.alt ? 'checked' : ''}>Alt</label>
               <button type="button" class="ghost tiny" data-act="ing-rm" data-s="${si}" data-i="${gi}">${ic('close', '✕')}</button></div>${altPanel(g)}</div>`).join('')}
           <button type="button" class="ghost tiny" data-act="ing-add" data-s="${si}">+ Ingredient</button>
@@ -980,7 +1022,7 @@ Directions:
       id: sec.dataset.id, title: sec.querySelector('[data-f="stitle"]').value,
       ingredients: [...sec.querySelectorAll('.ing-row')].map(row => ({
         id: row.dataset.id, text: row.querySelector('[data-f="itext"]').value, name: row.querySelector('[data-f="iname"]').value,
-        required: row.querySelector('[data-f="ireq"]').checked,
+        required: false,
         alt: row.querySelector('[data-f="ialt"]').checked,
         alts: [...row.querySelectorAll('[data-alt]:checked')].map(x => x.dataset.alt)
       })),
@@ -994,7 +1036,7 @@ Directions:
     if (e.visibility === 'household' && !e.household_id) throw new Error('Choose a household.');
     const sections = e.sections.map(s => ({
       id: s.id, title: s.title.trim() || 'Main', directions: (s.directions || []).map(fmtStep),
-      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: fmtIng(i.text), name: norm(i.name) || guessName(i.text), required: !!i.required && !isPantry(norm(i.name) || guessName(i.text)), alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
+      ingredients: s.ingredients.filter(i => i.text.trim()).map(i => ({ id: i.id, text: fmtIng(i.text), name: norm(i.name) || guessName(i.text), required: false, alt: !!i.alt && (i.alts || []).length > 0, alts: i.alt ? (i.alts || []) : [] }))
     }));
     const payload = Object.assign({}, e, { name: e.name.trim(), sections, household_id: e.visibility === 'household' ? e.household_id : null });
     const id = await rpc('rb_save_recipe', { p_token: S.token, p_recipe: payload });
@@ -1139,8 +1181,8 @@ Directions:
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.subs')) S.subOpen = e.target.open; }, true);
   document.addEventListener('click', e => {
     if (e.target.closest('.ribbon')) { e.preventDefault(); e.stopPropagation(); return; }
-    const nq = e.target.closest('.noreq-ic');
-    document.querySelectorAll('.noreq-ic.show').forEach(x => { if (x !== nq) x.classList.remove('show'); });
+    const nq = e.target.closest('.ico-tip');
+    document.querySelectorAll('.ico-tip.show').forEach(x => { if (x !== nq) x.classList.remove('show'); });
     if (nq) { e.preventDefault(); e.stopPropagation(); nq.classList.toggle('show'); return; }
     if (!e.target.closest('.usermenu')) { const m = document.getElementById('umenu'); if (m) m.classList.add('hide'); }
     const goEl = e.target.closest('[data-go]');
@@ -1212,8 +1254,9 @@ Directions:
       case 'cat': S.cat = d.v; S.sub = ''; document.getElementById('subimg').innerHTML = ''; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'diet': S.diet = d.v; document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
       case 'sub': S.sub = S.sub === d.v ? '' : d.v; document.getElementById('subimg').innerHTML = subImg(); document.getElementById('catchips').innerHTML = catChips(); document.getElementById('rlist').innerHTML = recipeCards(); return;
-      case 'fridge': S.fridge.has(d.v) ? S.fridge.delete(d.v) : S.fridge.add(d.v); return refreshFridge(true);
-      case 'fridge-clear': S.fridge = new Set(); S.fq = ''; return render();
+      case 'fridge': if (S.fridge.has(d.v)) { S.fridge.delete(d.v); delete S.fqty[d.v]; } else S.fridge.add(d.v); return refreshFridge(true);
+      case 'fqty': S.fqty[d.v] = Math.max(1, Math.min(99, qtyOf(d.v) + Number(d.d))); return refreshFridge(false);
+      case 'fridge-clear': S.fridge = new Set(); S.fqty = {}; S.fq = ''; return render();
       case 'uncheck': return guard(async () => {
         const prefixes = d.prefixes.split(',').filter(Boolean);
         await Promise.all(prefixes.map(p => rpc('rb_clear_checks', { p_token: S.token, p_prefix: p })));
