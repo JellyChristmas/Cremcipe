@@ -792,10 +792,11 @@ Ingredients:
 - 1 cup shredded mozzarella
 Directions:
 1. Sprinkle over each bowl.`;
-  function parseRecipeText(text) {
+  function parseRecipeText(text, opt) {
+    opt = opt || {};
     const out = { name: '', categories: [], subcategories: [], servings: '', prep_time: '', cook_time: '', diet: '', notes: '', sections: [] };
     const warn = [];
-    let sec = null, mode = '';
+    let sec = null, mode = '', lastNum = false;
     const newSec = title => { sec = { id: 's' + uid(), title: title || 'Main', ingredients: [], directions: [] }; out.sections.push(sec); mode = ''; };
     const ensure = () => { if (!sec) newSec('Main'); };
     for (let raw of String(text).replace(/\r/g, '').split('\n')) {
@@ -806,6 +807,7 @@ Directions:
         if (sec && !sec.ingredients.length && !sec.directions.length) sec.title = m[1].trim(); else newSec(m[1].trim());
         continue;
       }
+      if (mode === 'ing' && (m = line.match(/^for the (.{2,40}?):?$/i))) { newSec(cap(m[1].trim())); mode = 'ing'; continue; }
       if (/^ingredients\s*:?$/i.test(line)) { ensure(); mode = 'ing'; continue; }
       if (/^(directions|instructions|steps|method)\s*:?$/i.test(line)) { ensure(); mode = 'dir'; continue; }
       if ((m = line.match(/^notes?\s*:\s*(.*)$/i))) { mode = 'notes'; out.notes += (out.notes ? '\n' : '') + m[1]; continue; }
@@ -822,7 +824,8 @@ Directions:
       }
       if (mode === 'notes') { out.notes += '\n' + line; continue; }
       if (mode === 'ing') { sec.ingredients.push(line.replace(/^[-*•·]\s*/, '')); continue; }
-      if (mode === 'dir') { sec.directions.push(line.replace(/^[-*•·]\s*/, '').replace(/^(step\s*)?\d+\s*[.):\-]\s*/i, '')); continue; }
+      if (mode === 'dir' && opt.pdf && lastNum && sec.directions.length && !/^([-*•·]|(step\s*)?\d+\s*[.):\-])/i.test(line)) { sec.directions[sec.directions.length - 1] += ' ' + line; continue; }
+      if (mode === 'dir') { lastNum = /^(step\s*)?\d+\s*[.):\-]/i.test(line); sec.directions.push(line.replace(/^[-*•·]\s*/, '').replace(/^(step\s*)?\d+\s*[.):\-]\s*/i, '')); continue; }
       if (!out.name && !out.sections.length) { out.name = line; continue; }
     }
     out.notes = out.notes.trim();
@@ -833,13 +836,49 @@ Directions:
     });
     return { rec: out, warn };
   }
-  function importText(text) {
+  function importText(text, opt) {
     collectEditor();
-    const { rec, warn } = parseRecipeText(text), e = S.editor;
+    const { rec, warn } = parseRecipeText(text, opt), e = S.editor;
     if (!rec.name && !rec.sections.some(s => s.ingredients.some(i => i.text)) && !rec.sections.some(s => s.directions.length)) { toast('Could not find a recipe in that file. Check the format tip.'); return; }
     Object.assign(e, { name: rec.name, categories: rec.categories, subcategories: rec.subcategories, servings: rec.servings, prep_time: rec.prep_time, cook_time: rec.cook_time, diet: rec.diet, notes: rec.notes, sections: rec.sections });
     render();
     toast(warn.length ? 'Imported. Skipped unknown categories: ' + warn.join(', ') : 'Imported. Please review, then save.');
+  }
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    return new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = base + 'pdf.min.js';
+      s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+      s.onerror = () => rej(new Error('Could not load the PDF reader. Check your connection.'));
+      document.head.appendChild(s);
+    });
+  }
+  async function pdfToText(file) {
+    const lib = await loadPdfJs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const lines = [];
+    for (let p = 1; p <= Math.min(doc.numPages, 10); p++) {
+      const items = (await (await doc.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim());
+      let y = null, cur = [];
+      items.forEach(i => { const yy = Math.round(i.transform[5]); if (y !== null && Math.abs(yy - y) > 3) { lines.push(cur.join(' ')); cur = []; } y = yy; cur.push(i.str.trim()); });
+      if (cur.length) lines.push(cur.join(' '));
+    }
+    return lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  }
+  async function importFile(f) {
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      if (f.size > 5000000) { toast('That PDF is too big.'); return; }
+      toast('Reading PDF...');
+      try {
+        const t = await pdfToText(f);
+        if (t.replace(/\s/g, '').length < 20) { toast('No text found. This looks like a scan or photo, which is not supported yet.'); return; }
+        importText(t, { pdf: true });
+      } catch (err) { toast(err.message || 'Could not read that PDF.'); }
+      return;
+    }
+    if (f.size > 500000) { toast('That file is too big for a recipe.'); return; }
+    const rd = new FileReader(); rd.onload = () => importText(String(rd.result || '')); rd.onerror = () => toast('Could not read that file.'); rd.readAsText(f);
   }
   function downloadTemplate() {
     const url = URL.createObjectURL(new Blob([TPL_TEXT], { type: 'text/plain' }));
@@ -870,9 +909,9 @@ Directions:
       <div class="small" style="margin:8px 0 2px"><b>Meat</b></div>${altGroups(g, MEATS)}
       <div class="small" style="margin:8px 0 2px"><b>Plant-based</b></div><div class="chips">${master(g, 'plant', 'Any plant-based', PLANTS)}</div>${altGroups(g, PLANTS)}</div>`;
     return `<p><button class="ghost tiny" data-act="edit-cancel">${ic('back', '←')} Cancel</button></p><h1>${e.id ? 'Edit recipe' : 'New recipe'}</h1>
-      ${e.id ? '' : `<div class="card import"><label class="btn-file alt">Upload a text file<input type="file" id="recfile" accept=".txt,.md,text/plain" hidden></label>
+      ${e.id ? '' : `<div class="card import"><label class="btn-file alt">Upload a text file or PDF<input type="file" id="recfile" accept=".txt,.md,.pdf,text/plain,application/pdf" hidden></label>
         <details class="tipcard"><summary>Recommended text file format</summary>
-          <p class="small">Save a plain .txt file like this, then upload it. The form fills in and you review before saving. One recipe per file. Section names go in [brackets], so a recipe with several pots or parts can have several.</p>
+          <p class="small">Save a plain .txt file like this, then upload it. PDFs with real text (not scans or photos) also work, as long as they have Ingredients and Directions headings. The form fills in and you review before saving. One recipe per file. Section names go in [brackets], so a recipe with several pots or parts can have several.</p>
           <pre class="tip">${esc(TPL_TEXT)}</pre>
           <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
           <button type="button" class="ghost tiny" data-act="tpl-dl">Download this example</button></details></div>`}
@@ -1002,8 +1041,7 @@ Directions:
   document.addEventListener('change', e => {
     if (e.target.id === 'recfile') {
       const f = e.target.files && e.target.files[0]; if (!f) return;
-      if (f.size > 500000) { toast('That file is too big for a recipe.'); return; }
-      const rd = new FileReader(); rd.onload = () => importText(String(rd.result || '')); rd.onerror = () => toast('Could not read that file.'); rd.readAsText(f); e.target.value = '';
+      importFile(f); e.target.value = '';
       return;
     }
     const t = e.target, d = t.dataset || {};
