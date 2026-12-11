@@ -35,7 +35,7 @@
   });
   const fmtIng = s => titleCase(stdMeasure(s).replace(/\s+/g, ' ').trim());
   const fmtStep = s => stdMeasure(s);
-  const NOREQ = () => `<span class="noreq-ic" title="No required ingredients set" aria-label="No required ingredients set"><img src="assets/miss-required.png" alt="" onerror="this.parentNode.textContent='\u2757'"></span>`;
+  const NOREQ = () => `<span class="noreq-ic" role="button" tabindex="0" aria-label="No required ingredients set"><img src="assets/miss-required.png" alt="" onerror="this.outerHTML='\u2757'"><span class="noreq-tip">No required ingredients are set for this recipe yet, so it can't be matched to what's in your cupboard.</span></span>`;
   const QTY_BOLD = /^([\d½¼¾⅓⅔][\d\s\/.\-–½¼¾⅓⅔]*(?:\([^)]*\)\s*)?(?:(?:Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b)?)/;
   const ingHtml = s => { const t = fmtIng(s), m = t.match(QTY_BOLD); return m ? '<b>' + esc(m[1].trimEnd()) + '</b>' + esc(t.slice(m[1].trimEnd().length)) : esc(t); };
 
@@ -1121,6 +1121,9 @@ Directions:
   document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.subs')) S.subOpen = e.target.open; }, true);
   document.addEventListener('click', e => {
+    const nq = e.target.closest('.noreq-ic');
+    document.querySelectorAll('.noreq-ic.show').forEach(x => { if (x !== nq) x.classList.remove('show'); });
+    if (nq) { e.preventDefault(); e.stopPropagation(); nq.classList.toggle('show'); return; }
     if (!e.target.closest('.usermenu')) { const m = document.getElementById('umenu'); if (m) m.classList.add('hide'); }
     const goEl = e.target.closest('[data-go]');
     const actEl = e.target.closest('[data-act]');
