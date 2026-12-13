@@ -46,7 +46,7 @@
 
   const disp = s => titleCase(s).replace(/ alt$/i, ' Alt');
   // Menu icons (assets/nav-<name>.png, emoji if the file is missing). Used in the bottom menu and next to page titles.
-  const NAVEMOJI = { recipes: '📖', fridge: '🧊', combos: '🥣', admin: '⭐' };
+  const NAVEMOJI = { recipes: '📖', fridge: '🧊', combos: '🥣', admin: '⭐', planner: '🗓️' };
   const navImg = (name, cls) => `<img class="${cls}" src="assets/nav-${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${NAVEMOJI[name]}</span>'">`;
   // Small icons you can replace with your own files: assets/bell.png, close.png, back.png, arrow-down.png, star.png (emoji/symbol if missing).
   const ic = (name, fb) => `<img class="ic ic-${name}" src="assets/${name}.png" alt="" onerror="this.outerHTML='<span class=emo>${fb}</span>'">`;
@@ -353,7 +353,7 @@
     lsSet('rb_token', S.token); lsSet('rb_user', JSON.stringify(S.user));
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
     await loadAll();
-    S.fridge = new Set(); S.fqty = {}; S.reviews = {}; S.admin = null; S.swaps = {};
+    S.fridge = new Set(); S.fqty = {}; S.reviews = {}; S.plans = {}; S.admin = null; S.swaps = {};
     location.hash = '#/recipes';
     render();
   }
@@ -463,6 +463,7 @@
           <p style="margin:4px 0 8px"><span class="badge ${u.role === 'admin' ? 'good' : ''}">${u.role === 'admin' ? 'Admin' : 'Viewer'}</span></p>
           <p class="small muted" style="margin:0 0 10px">${hh ? 'Household: ' + hh : 'No household yet'}</p>
           ${adminLine}
+          ${isAdmin() ? '<button class="alt dd-admin" data-go="admin" style="width:100%;margin-bottom:6px">' + navImg('admin', 'ddico') + ' Admin</button>' : ''}
           <button class="ghost" data-go="username" style="width:100%;margin-bottom:6px">Change username</button>
           <button class="ghost" data-act="logout" style="width:100%;margin-top:8px">Log out</button>
         </div></div></header>
@@ -470,8 +471,7 @@
   }
   function nav(name) {
     const active = { recipe: 'recipes', edit: 'recipes', 'combo-new': 'combos' }[name] || name;
-    const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos']];
-    if (isAdmin()) tabs.push(['admin', '⭐', 'Admin']);
+    const tabs = [['recipes', '📖', 'Recipes'], ['fridge', '🧊', 'Fridge'], ['combos', '🥣', 'Combos'], ['planner', '🗓️', 'Planner']];
     // Uses assets/nav-<name>.png when present, and the emoji if the file is missing.
     const ico = t => navImg(t[0], 'nico');
     return `<nav class="nav">${tabs.map(t => `<button class="${active === t[0] ? 'on' : ''}" data-go="${t[0]}"><span class="ico">${ico(t)}</span>${t[2]}</button>`).join('')}</nav>`;
@@ -543,6 +543,178 @@
     <div id="dietchips">${dietChips()}</div>
     <input type="search" id="q" placeholder="Search recipes or ingredients" value="${esc(S.q)}" style="margin-bottom:10px">
     <div id="catchips">${catChips()}</div><div id="rlist">${recipeCards()}</div>`;
+
+  // ================================================================ meal planner
+  const pad2 = n => String(n).padStart(2, '0');
+  const isoOf = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const dateOf = s => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+  const addDays = (s, n) => { const d = dateOf(s); d.setDate(d.getDate() + n); return isoOf(d); };
+  const diffDays = (a, b) => Math.round((dateOf(a) - dateOf(b)) / 86400000);
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const FREQ = { daily: 1, weekly: 7, biweekly: 14, monthly: 0 };
+  const planHouseholds = () => { const m = new Map(); ((S.user && S.user.households) || []).forEach(h => m.set(h.id, h.name)); if (isAdmin()) (S.households || []).forEach(h => { if (!m.has(h.id)) m.set(h.id, h.name); }); return [...m].map(x => ({ id: x[0], name: x[1] })); };
+  const curPlan = () => (S.plans || {})[S.planHid];
+  const todayISO = () => isoOf(new Date());
+  function loadPlan(hid) {
+    if (!S.plans) S.plans = {};
+    if (S.plans[hid] || (S.planLoading && S.planLoading[hid])) return;
+    if (!S.planLoading) S.planLoading = {};
+    S.planLoading[hid] = true;
+    rpc('rb_get_plan', { p_token: S.token, p_household_id: hid }).catch(() => ({}))
+      .then(p => { S.plans[hid] = Object.assign({ people: 4, frequency: 'weekly', blocks: [], basics: {} }, p || {}); S.plans[hid].blocks = S.plans[hid].blocks || []; S.plans[hid].basics = S.plans[hid].basics || {}; })
+      .then(() => { delete S.planLoading[hid]; if (route().name === 'planner') render(); });
+  }
+  let planTimer = null;
+  function savePlan() {
+    clearTimeout(planTimer);
+    planTimer = setTimeout(() => { const p = curPlan(); if (!p) return; rpc('rb_save_plan', { p_token: S.token, p_household_id: S.planHid, p_plan: p }).catch(e => toast(e.message || 'Could not save the plan')); }, 400);
+  }
+  const planRecipes = hid => S.recipes.filter(r => (r.categories || []).some(c => c === 'Dinner' || c === 'Lunch'));
+  const servNum = r => parseInt(String(r.servings || '').match(/\d+/) || [0], 10);
+  const daysFor = (r, people) => { const s = servNum(r); return s ? Math.max(1, Math.min(4, Math.ceil(s / Math.max(1, people)))) : 1; };
+  const typeKey = r => ((r.subcategories || [])[0] || '').toLowerCase() || 'recipe:' + r.id;
+  const PERISH = new Set(['Animal Proteins', 'Plant-Based Proteins', 'Vegetables', 'Fruits', 'Dairy & Eggs']);
+  const perishOf = r => { const s = new Set(); (r.sections || []).forEach(sec => (sec.ingredients || []).forEach(i => { const n = norm(i.name) || guessName(i.text || ''); if (n && !isPantry(n) && PERISH.has(catOf(n))) s.add(groupOf(n).group); })); return s; };
+  function dayMap(p) { const m = {}; (p.blocks || []).forEach(b => { for (let k = 0; k < b.n; k++) m[addDays(b.date, k)] = { b, k }; }); return m; }
+  function tripKeyOf(p, d) {
+    if (p.frequency === 'monthly') return d.slice(0, 7) + '-01';
+    const L = FREQ[p.frequency] || 7; if (!p.base) p.base = d;
+    return addDays(p.base, Math.floor(diffDays(d, p.base) / L) * L);
+  }
+  function tripRange(p, key) {
+    if (p.frequency === 'monthly') { const d = dateOf(key); return [key, isoOf(new Date(d.getFullYear(), d.getMonth() + 1, 0))]; }
+    return [key, addDays(key, (FREQ[p.frequency] || 7) - 1)];
+  }
+  function placeBlock(p, date, rid, n, manual) {
+    const end = addDays(date, n - 1);
+    p.blocks = p.blocks.filter(b => { const bEnd = addDays(b.date, b.n - 1); return bEnd < date || b.date > end; });
+    p.blocks.push({ date, rid, n, manual: !!manual });
+    p.blocks.sort((x, y) => x.date.localeCompare(y.date));
+  }
+  function autoPlan(p) {
+    const recs = planRecipes(S.planHid); if (!recs.length) return 0;
+    const byId = new Map(S.recipes.map(r => [r.id, r]));
+    const first = new Date(S.planMonth.y, S.planMonth.m, 1), last = isoOf(new Date(S.planMonth.y, S.planMonth.m + 1, 0));
+    const from = isoOf(first) > todayISO() ? isoOf(first) : todayISO();
+    const pset = new Map(recs.map(r => [r.id, perishOf(r)]));
+    const freq = {}; pset.forEach(s => s.forEach(g => { freq[g] = (freq[g] || 0) + 1; }));
+    let placed = 0;
+    for (let d = from; d <= last; d = addDays(d, 1)) {
+      const map = dayMap(p); if (map[d]) continue;
+      if (!p.base) p.base = from;
+      let run = 0; while (run < 4 && d >= from && addDays(d, run) <= last && !map[addDays(d, run)]) run++;
+      const prev = map[addDays(d, -1)], next = map[addDays(d, 1)];
+      const prevT = prev && byId.get(prev.b.rid) ? typeKey(byId.get(prev.b.rid)) : null, nextT = next && byId.get(next.b.rid) ? typeKey(byId.get(next.b.rid)) : null;
+      const tk = tripKeyOf(p, d), [t0, t1] = tripRange(p, tk), tripCount = {};
+      p.blocks.filter(b => b.date >= t0 && b.date <= t1).forEach(b => { const r = byId.get(b.rid); if (r) perishOf(r).forEach(g => { tripCount[g] = (tripCount[g] || 0) + 1; }); });
+      const wkStart = addDays(d, -((dateOf(d).getDay() + 6) % 7)), wkEnd = addDays(wkStart, 6);
+      const typeDays = t => Object.keys(map).filter(k => k >= wkStart && k <= wkEnd && byId.get(map[k].b.rid) && typeKey(byId.get(map[k].b.rid)) === t).length;
+      const recent = rid => p.blocks.some(b => b.rid === rid && Math.abs(diffDays(b.date, d)) < 7);
+      const score = r => { const n = Math.min(daysFor(r, p.people), run); let s = 0; pset.get(r.id).forEach(g => { s += (tripCount[g] || 0) * 3 + (Object.keys(tripCount).length ? 0 : (freq[g] || 0) * .2); }); let h = 0; (d + r.id).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) % 997; }); return s + h / 1000 - (n > 1 ? 0 : 0); };
+      const pick = (strict) => recs.filter(r => { const t = typeKey(r), n = Math.min(daysFor(r, p.people), run); return t !== prevT && t !== nextT && (!strict || (!recent(r.id) && typeDays(t) + n <= 3)); }).sort((x, y) => score(y) - score(x))[0];
+      const r = pick(true) || pick(false) || recs.filter(x => typeKey(x) !== prevT)[0] || recs[0];
+      placeBlock(p, d, r.id, Math.min(daysFor(r, p.people), run), false); placed++;
+    }
+    return placed;
+  }
+  function fmtAmt(v) {
+    const w = Math.floor(v + 1e-6), f = v - w, opts = [[0, ''], [.25, '1/4'], [.33, '1/3'], [.5, '1/2'], [.67, '2/3'], [.75, '3/4'], [1, '']];
+    let best = opts[0], bd = 9; opts.forEach(o => { const dd = Math.abs(f - o[0]); if (dd < bd) { bd = dd; best = o; } });
+    let W = w + (best[0] === 1 ? 1 : 0), fr = best[0] === 1 ? '' : best[1];
+    return [W || (fr ? '' : 1), fr].filter(x => x !== '').join(' ');
+  }
+  const UNIT_RE = /(Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b/i;
+  function buildList(p, tripKey) {
+    const [t0, t1] = tripRange(p, tripKey), items = new Map(), byId = new Map(S.recipes.map(r => [r.id, r]));
+    const meals = p.blocks.filter(b => b.date >= t0 && b.date <= t1);
+    meals.forEach(b => { const r = byId.get(b.rid); if (!r) return;
+      (r.sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
+        const n = norm(i.name) || guessName(i.text || ''); if (!n || isPantry(n)) return;
+        const key = canon(n);
+        const v = qtyNum(i.text), m = fmtIng(i.text).match(QTY_BOLD), um = m ? m[1].match(UNIT_RE) : null;
+        const unit = um ? um[1].toLowerCase().replace(/^(cup|can|clove|slice|stick|sprig)s$/, '$1').replace(/^(pinch|dash|bunch)es$/, '$1') : '';
+        let it = items.get(key); if (!it) items.set(key, it = { key, amts: {} });
+        it.amts[unit] = (it.amts[unit] || 0) + (v === null ? 1 : v);
+      })); });
+    (((p.basics || {})[tripKey] || {}).items || []).forEach(x => { if (!items.has(x)) items.set(x, { key: x, amts: {} }); });
+    return { items: [...items.values()], meals: meals.length };
+  }
+  const amtText = it => Object.keys(it.amts).filter(u => u || it.amts[u]).map(u => u ? fmtAmt(it.amts[u]) + ' ' + u : '× ' + fmtAmt(it.amts[u]).replace(/^1$/, '1')).join(' + ');
+  function showList(tripKey) {
+    const p = curPlan(), [t0, t1] = tripRange(p, tripKey), L = buildList(p, tripKey);
+    const ck = new Set(JSON.parse(lsGet('rb_plchk_' + S.planHid + '_' + tripKey) || '[]'));
+    p.have = p.have || {}; const have = new Set(p.have[tripKey] || []);
+    const bycat = {}; L.items.forEach(it => { const c = catOf(it.key) || 'Pantry & Other'; (bycat[c] = bycat[c] || []).push(it); });
+    const row = it => `<div class="gl-item ${have.has(it.key) ? 'have' : ''}"><input type="checkbox" class="gl-got" data-k="${esc(it.key)}" aria-label="Got it" ${ck.has(it.key) ? 'checked' : ''} ${have.has(it.key) ? 'disabled' : ''}><span class="gl-name"><b>${esc(disp(it.key))}</b>${amtText(it) ? ' <span class="muted">' + esc(amtText(it)) + '</span>' : ''}</span><label class="gl-have"><input type="checkbox" data-have="${esc(it.key)}" ${have.has(it.key) ? 'checked' : ''}> In cupboard</label></div>`;
+    const html = FCATS.filter(c => bycat[c]).map(c => `<h4 class="gl-cat">${esc(c)}</h4>` + bycat[c].sort((x, y) => x.key.localeCompare(y.key)).map(row).join('')).join('');
+    const old = document.querySelector('.modal'); if (old) old.remove();
+    const m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = `<div class="modal-card"><h3>Grocery list</h3><p class="muted small">${esc(tripLabel(t0, t1))} &middot; ${L.meals} meal${L.meals === 1 ? '' : 's'}. Tick "In cupboard" for anything you already have, and tick the round box as you shop.</p>${html || '<p class="muted">Nothing to buy yet.</p>'}<div class="row" style="margin-top:12px"><button type="button" class="alt" data-copy="1">Copy list</button><button type="button" class="ghost" data-close="1">Close</button></div></div>`;
+    m.addEventListener('click', e => { e.stopPropagation(); if (e.target === m || e.target.dataset.close) return m.remove();
+      if (e.target.dataset.copy) { const txt = L.items.filter(it => !have.has(it.key)).map(it => '- ' + disp(it.key) + (amtText(it) ? ' ' + amtText(it) : '')).join('\n'); try { navigator.clipboard.writeText(txt); toast('Copied'); } catch (x) { toast('Could not copy'); } } });
+    m.addEventListener('change', e => {
+      const k = e.target.dataset.k, hk = e.target.dataset.have;
+      if (k) { e.target.checked ? ck.add(k) : ck.delete(k); lsSet('rb_plchk_' + S.planHid + '_' + tripKey, JSON.stringify([...ck])); return; }
+      if (hk) {
+        e.target.checked ? have.add(hk) : have.delete(hk); p.have[tripKey] = [...have]; savePlan();
+        const rowEl = e.target.closest('.gl-item'); rowEl.classList.toggle('have', e.target.checked); rowEl.querySelector('.gl-got').disabled = e.target.checked;
+      }
+    });
+    document.body.appendChild(m);
+  }
+  const tripLabel = (a, b) => { const A = dateOf(a), B = dateOf(b); return MONTHS[A.getMonth()].slice(0, 3) + ' ' + A.getDate() + (a === b ? '' : ' - ' + MONTHS[B.getMonth()].slice(0, 3) + ' ' + B.getDate()); };
+  function askBasics(tripKey) {
+    const p = curPlan(), old = document.querySelector('.modal'); if (old) old.remove();
+    const m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = `<div class="modal-card"><h3>Before the list</h3><p>Do you need salt, pepper or cooking oil on this trip? I'll only ask this once per trip.</p><div class="chips" style="margin:8px 0"><label class="chip"><input type="checkbox" data-b="salt"> Salt</label><label class="chip"><input type="checkbox" data-b="black pepper"> Pepper</label><label class="chip"><input type="checkbox" data-b="olive oil"> Cooking oil</label></div><div class="row"><button type="button" data-go-list="1">Show my list</button></div></div>`;
+    m.addEventListener('click', e => { e.stopPropagation(); if (e.target.dataset.goList) { const items = [...m.querySelectorAll('[data-b]:checked')].map(x => x.dataset.b); p.basics[tripKey] = { items }; savePlan(); m.remove(); showList(tripKey); } });
+    document.body.appendChild(m);
+  }
+  function dayModal(date) {
+    const p = curPlan(), recs = planRecipes(S.planHid), cur = dayMap(p)[date];
+    const old = document.querySelector('.modal'); if (old) old.remove();
+    const m = document.createElement('div'); m.className = 'modal';
+    const list = q => recs.filter(r => !q || r.name.toLowerCase().includes(q)).map(r => `<button type="button" class="chip" data-r="${esc(r.id)}">${esc(r.name)}${daysFor(r, p.people) > 1 ? ' (' + daysFor(r, p.people) + ' days)' : ''}</button>`).join('') || '<p class="muted">No dinner recipes found.</p>';
+    m.innerHTML = `<div class="modal-card"><h3>${esc(tripLabel(date, date))}</h3><input type="search" id="plq" placeholder="Search dinners" style="margin-bottom:8px"><div class="chips modal-list" id="pllist">${list('')}</div><div class="row" style="margin-top:12px">${cur ? '<button type="button" class="ghost" data-clear="1">Clear this meal</button>' : ''}<button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
+    m.addEventListener('input', e => { if (e.target.id === 'plq') m.querySelector('#pllist').innerHTML = list(e.target.value.trim().toLowerCase()); });
+    m.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === m || e.target.dataset.close) return m.remove();
+      if (e.target.dataset.clear) { p.blocks = p.blocks.filter(b => b !== cur.b); m.remove(); savePlan(); return render(); }
+      const b = e.target.closest('[data-r]'); if (!b) return;
+      const r = S.recipes.find(x => x.id === b.dataset.r); if (!p.base) p.base = date;
+      let run = 0; const map = dayMap(p); while (run < 4 && (!map[addDays(date, run)] || (cur && map[addDays(date, run)].b === cur.b))) run++;
+      if (cur) p.blocks = p.blocks.filter(x => x !== cur.b);
+      placeBlock(p, date, r.id, Math.max(1, Math.min(daysFor(r, p.people), run)), true); m.remove(); savePlan(); render();
+    });
+    document.body.appendChild(m);
+  }
+  views.planner = () => {
+    const hhs = planHouseholds();
+    const head = pageH('planner', 'Meal planner');
+    if (!hhs.length) return head + '<div class="banner">Ask an admin to add you to a household to use the meal planner.</div>';
+    if (!S.planHid || !hhs.some(h => h.id === S.planHid)) S.planHid = hhs[0].id;
+    const now = new Date(); if (!S.planMonth) S.planMonth = { y: now.getFullYear(), m: now.getMonth() };
+    const p = curPlan(); if (!p) { loadPlan(S.planHid); return head + '<p class="muted">Loading...</p>'; }
+    const { y, m } = S.planMonth, byId = new Map(S.recipes.map(r => [r.id, r])), map = dayMap(p), first = new Date(y, m, 1), dim = new Date(y, m + 1, 0).getDate();
+    let cells = '';
+    for (let i = 0; i < first.getDay(); i++) cells += '<span class="cell empty"></span>';
+    for (let d = 1; d <= dim; d++) {
+      const iso = y + '-' + pad2(m + 1) + '-' + pad2(d), e = map[iso], r = e && byId.get(e.b.rid);
+      cells += `<button type="button" class="cell ${e ? 'filled' + (e.k ? ' cont' : '') : ''} ${iso === todayISO() ? 'today' : ''}" data-act="pl-day" data-d="${iso}"><span class="dn">${d}</span>${r ? `<span class="mn">${e.k ? '&#8627; ' : ''}${esc(r.name)}</span>` : ''}</button>`;
+    }
+    const tl = {}; p.blocks.forEach(b => { const k = tripKeyOf(p, b.date); (tl[k] = tl[k] || []).push(b); });
+    const tripHtml = Object.keys(tl).sort().map(k => { const [a, b2] = tripRange(p, k); return `<div class="card"><div class="row spread"><div><b>${esc(tripLabel(a, b2))}</b><div class="muted small">${tl[k].map(b => esc((byId.get(b.rid) || {}).name || '?')).join(', ')}</div></div><button class="alt tiny" data-act="pl-list" data-t="${k}">Grocery list</button></div></div>`; }).join('');
+    return `${head}
+      ${hhs.length > 1 ? `<select id="pl-hh" style="margin-bottom:10px">${hhs.map(h => `<option value="${esc(h.id)}" ${h.id === S.planHid ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select>` : ''}
+      <div class="card"><div class="row spread"><span>People eating</span><span class="qs"><button type="button" class="qb" data-act="pl-people" data-d="-1">&minus;</button><b class="qn">${p.people}</b><button type="button" class="qb" data-act="pl-people" data-d="1">+</button></span></div>
+        <div class="row spread" style="margin-top:8px"><span>Grocery shopping</span><select id="pl-freq">${Object.keys(FREQ).map(f => `<option value="${f}" ${p.frequency === f ? 'selected' : ''}>${f[0].toUpperCase() + f.slice(1)}</option>`).join('')}</select></div>
+        <div class="row" style="margin-top:10px"><button data-act="pl-auto">Auto-plan this month</button><button class="ghost" data-act="pl-clear">Clear auto meals</button></div></div>
+      <div class="row spread" style="margin:10px 0"><button class="ghost tiny" data-act="pl-month" data-d="-1">&larr;</button><h2 style="margin:0">${MONTHS[m]} ${y}</h2><button class="ghost tiny" data-act="pl-month" data-d="1">&rarr;</button></div>
+      <div class="cal"><span class="wd">S</span><span class="wd">M</span><span class="wd">T</span><span class="wd">W</span><span class="wd">T</span><span class="wd">F</span><span class="wd">S</span>${cells}</div>
+      <p class="muted small">Tap a day to pick a dinner. A recipe covers as many days as its servings last.</p>
+      ${tripHtml ? '<h2>Shopping trips</h2>' + tripHtml : ''}`;
+  };
 
   // ---- ingredient checklist (shared by recipes and combos)
   function swapUI(r, i) {
@@ -1186,6 +1358,8 @@ Directions:
   });
 
   document.addEventListener('change', e => {
+    if (e.target.id === 'pl-freq') { const p = curPlan(); p.frequency = e.target.value; p.base = null; p.blocks.forEach(() => {}); savePlan(); return render(); }
+    if (e.target.id === 'pl-hh') { S.planHid = e.target.value; return render(); }
     if (e.target.id === 'recfile') {
       const f = e.target.files && e.target.files[0]; if (!f) return;
       importFile(f); e.target.value = '';
@@ -1358,6 +1532,12 @@ Directions:
     const d = el.dataset, act = d.act;
     switch (act) {
       case 'sug': return pickSug(el);
+      case 'pl-day': return dayModal(d.d);
+      case 'pl-month': { const mm = S.planMonth.m + Number(d.d); S.planMonth = { y: S.planMonth.y + Math.floor(mm / 12), m: ((mm % 12) + 12) % 12 }; return render(); }
+      case 'pl-people': { const p = curPlan(); p.people = Math.max(1, Math.min(20, p.people + Number(d.d))); savePlan(); return render(); }
+      case 'pl-auto': { const n = autoPlan(curPlan()); savePlan(); render(); toast(n ? 'Planned ' + n + ' day' + (n === 1 ? '' : 's') : 'Nothing to fill in, or no tested dinner recipes yet.'); return; }
+      case 'pl-clear': { const p = curPlan(); const ym = S.planMonth.y + '-' + pad2(S.planMonth.m + 1); p.blocks = p.blocks.filter(b => b.manual || b.date.slice(0, 7) !== ym); savePlan(); return render(); }
+      case 'pl-list': { const p = curPlan(); if (!(p.basics || {})[d.t]) return askBasics(d.t); return showList(d.t); }
       case 'paste-open': {
         const old = document.querySelector('.modal'); if (old) old.remove();
         const m = document.createElement('div'); m.className = 'modal';

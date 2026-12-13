@@ -284,3 +284,31 @@ pre.tip { white-space: pre-wrap; background: var(--cream, #fff8ee); border: 1px 
 
 .beta { display: inline-block; font-size: max(.6rem, 10pt); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #a33a3a; border: 2px solid #a33a3a; border-radius: 6px; padding: 0 5px; margin-left: 6px; transform: rotate(-6deg); background: #fff; }
 .modal-card textarea { font-size: 16px; }
+
+/* v10 planner */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 8px; }
+.cal .wd { text-align: center; font-weight: 800; color: var(--ink); font-size: max(.8rem, 10pt); }
+.cal .cell { min-height: 74px; padding: 4px; border: 1px solid var(--sky); border-radius: 10px; background: #fff; text-align: left; display: flex; flex-direction: column; gap: 2px; overflow: hidden; color: var(--ink); box-shadow: none; }
+.cal .cell.empty { border: 0; background: none; }
+.cal .cell.filled { background: var(--sky); } .cal .cell.cont { background: #eef4f8; }
+.cal .cell.today { outline: 2px solid var(--teal); }
+.cal .dn { font-weight: 800; font-size: max(.8rem, 10pt); }
+.cal .mn { font-size: max(.65rem, 10pt); line-height: 1.1; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gl-cat { margin: 12px 0 4px; color: var(--ink); }
+.gl-item { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.gl-item input { width: 22px; height: 22px; flex: none; }
+
+.card .qs { display: inline-flex; align-items: center; gap: 6px; }
+.card .qb { min-width: 34px; height: 34px; padding: 0; border-radius: 50%; line-height: 1; font-size: 1.2rem; font-weight: 800; }
+.card .qn { min-width: 1.4em; text-align: center; font-weight: 800; }
+
+.dd-admin { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.dd-admin .ddico { width: 28px; height: 28px; object-fit: contain; }
+.dd-admin .emo { font-size: 1.4rem; }
+
+.gl-item { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dotted var(--sky); }
+.gl-item .gl-name { flex: 1; }
+.gl-item .gl-got { border-radius: 50%; }
+.gl-have { display: inline-flex; align-items: center; gap: 4px; font-size: max(.8rem, 10pt); white-space: nowrap; color: var(--ink); }
+.gl-have input { width: 20px; height: 20px; }
+.gl-item.have .gl-name { text-decoration: line-through; opacity: .5; }
