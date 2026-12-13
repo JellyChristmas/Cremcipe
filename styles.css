@@ -296,7 +296,7 @@ pre.tip { white-space: pre-wrap; background: var(--cream, #fff8ee); border: 1px 
 .cal .mn { font-size: clamp(7px, 2.2vw, 10px); line-height: 1.15; word-break: normal; overflow-wrap: normal; hyphens: none; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .cal .lk { position: absolute; top: 58%; height: 3px; background: var(--teal); border-radius: 2px; }
 .cal .lk.l { left: -6px; width: calc(50% + 6px); } .cal .lk.r { right: -6px; width: calc(50% + 6px); }
-.cal .dot { position: absolute; top: calc(58% - 3px); left: calc(50% - 4px); width: 9px; height: 9px; border-radius: 50%; background: var(--teal); }
+.cal .lkdot { position: absolute; top: calc(58% - 3px); left: calc(50% - 5px); width: 10px; height: 10px; min-width: 10px; padding: 0; border-radius: 50%; background: var(--teal); }
 .gl-cat { margin: 12px 0 4px; color: var(--ink); }
 .gl-item { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
 .gl-item input { width: 22px; height: 22px; flex: none; }

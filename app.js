@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Dessert', 'Drinks', 'Seasonings/Spices'];
+  const CATS = ['Breakfast', 'Dinner', 'Snack', 'Dessert', 'Drinks', 'Seasonings/Spices'];
   // Assumed to be in every kitchen, so they never block a "What's in the fridge?" match.
   const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil', 'water']);
   // Plain salt, pepper, oils and water in any wording ("salt & pepper", "extra virgin olive oil", "ground black pepper").
@@ -279,6 +279,7 @@
       err.auth = /log in again/i.test(err.message);
       throw err;
     }
+    if (fn === 'rb_get_recipes' && Array.isArray(data)) data.forEach(r => { if (Array.isArray(r.categories) && r.categories.includes('Lunch')) r.categories = [...new Set(r.categories.map(c => c === 'Lunch' ? 'Dinner' : c))]; });
     return data;
   }
   const T = () => ({ p_token: S.token });
@@ -569,7 +570,7 @@
     clearTimeout(planTimer);
     planTimer = setTimeout(() => { const p = curPlan(); if (!p) return; rpc('rb_save_plan', { p_token: S.token, p_household_id: S.planHid, p_plan: p }).catch(e => toast(e.message || 'Could not save the plan')); }, 400);
   }
-  const planRecipes = hid => S.recipes.filter(r => (r.categories || []).some(c => c === 'Dinner' || c === 'Lunch'));
+  const planRecipes = hid => S.recipes.filter(r => (r.categories || []).includes('Dinner'));
   const servNum = r => parseInt(String(r.servings || '').match(/\d+/) || [0], 10);
   const daysFor = (r, people) => { const s = servNum(r); return s ? Math.max(1, Math.min(4, Math.ceil(s / Math.max(1, people)))) : 1; };
   const typeKey = r => ((r.subcategories || [])[0] || '').toLowerCase() || 'recipe:' + r.id;
@@ -585,10 +586,10 @@
     if (p.frequency === 'monthly') { const d = dateOf(key); return [key, isoOf(new Date(d.getFullYear(), d.getMonth() + 1, 0))]; }
     return [key, addDays(key, (FREQ[p.frequency] || 7) - 1)];
   }
-  function placeBlock(p, date, rid, n, manual) {
+  function placeBlock(p, date, rid, n, manual, mult) {
     const end = addDays(date, n - 1);
     p.blocks = p.blocks.filter(b => { const bEnd = addDays(b.date, b.n - 1); return bEnd < date || b.date > end; });
-    p.blocks.push({ date, rid, n, manual: !!manual });
+    p.blocks.push(mult > 1 ? { date, rid, n, manual: !!manual, mult } : { date, rid, n, manual: !!manual });
     p.blocks.sort((x, y) => x.date.localeCompare(y.date));
   }
   function autoPlan(p) {
@@ -634,7 +635,7 @@
         const v = qtyNum(i.text), m = fmtIng(i.text).match(QTY_BOLD), um = m ? m[1].match(UNIT_RE) : null;
         const unit = um ? um[1].toLowerCase().replace(/^(cup|can|clove|slice|stick|sprig)s$/, '$1').replace(/^(pinch|dash|bunch)es$/, '$1') : '';
         let it = items.get(key); if (!it) items.set(key, it = { key, amts: {} });
-        it.amts[unit] = (it.amts[unit] || 0) + (v === null ? 1 : v);
+        it.amts[unit] = (it.amts[unit] || 0) + (v === null ? 1 : v) * (b.mult || 1);
       })); });
     (((p.basics || {})[tripKey] || {}).items || []).forEach(x => { if (!items.has(x)) items.set(x, { key: x, amts: {} }); });
     return { items: [...items.values()], meals: meals.length };
@@ -675,12 +676,22 @@
     const old = document.querySelector('.modal'); if (old) old.remove();
     const m = document.createElement('div'); m.className = 'modal';
     const list = q => recs.filter(r => !q || r.name.toLowerCase().includes(q)).map(r => `<button type="button" class="chip" data-r="${esc(r.id)}">${esc(r.name)}${daysFor(r, p.people) > 1 ? ' (' + daysFor(r, p.people) + ' days)' : ''}</button>`).join('') || '<p class="muted">No dinner recipes found.</p>';
-    m.innerHTML = `<div class="modal-card"><h3>${esc(tripLabel(date, date))}</h3><input type="search" id="plq" placeholder="Search dinners" style="margin-bottom:8px"><div class="chips modal-list" id="pllist">${list('')}</div><div class="row" style="margin-top:12px">${cur ? '<button type="button" class="ghost" data-clear="1">Clear this meal</button>' : ''}<button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
+    m.innerHTML = `<div class="modal-card"><h3>${esc(tripLabel(date, date))}</h3><input type="search" id="plq" placeholder="Search dinners" style="margin-bottom:8px"><div class="chips modal-list" id="pllist">${list('')}</div>${cur ? `<div style="margin-top:10px"><b>Make more</b> <span class="muted small">(more days, bigger grocery amounts)</span><div class="row" style="margin-top:6px">${[1, 2, 3, 4].map(x => `<button type="button" class="${(cur.b.mult || 1) === x ? '' : 'ghost'} tiny" data-mult="${x}">${x === 1 ? 'Single' : x === 2 ? 'Double' : x === 3 ? 'Triple' : 'Quadruple'}</button>`).join('')}</div></div>` : ''}<div class="row" style="margin-top:12px">${cur ? '<button type="button" class="ghost" data-clear="1">Clear this meal</button>' : ''}<button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
     m.addEventListener('input', e => { if (e.target.id === 'plq') m.querySelector('#pllist').innerHTML = list(e.target.value.trim().toLowerCase()); });
     m.addEventListener('click', e => {
       e.stopPropagation();
       if (e.target === m || e.target.dataset.close) return m.remove();
       if (e.target.dataset.clear) { p.blocks = p.blocks.filter(b => b !== cur.b); m.remove(); savePlan(); return render(); }
+      if (e.target.dataset.mult && cur) {
+        const x = Number(e.target.dataset.mult), r = S.recipes.find(z => z.id === cur.b.rid); if (!r) return;
+        const st = cur.b.date, map = dayMap(p); let run = 0;
+        while (run < 28 && (!map[addDays(st, run)] || map[addDays(st, run)].b === cur.b)) run++;
+        const want = daysFor(r, p.people) * x, n = Math.max(1, Math.min(want, run));
+        p.blocks = p.blocks.filter(z => z !== cur.b);
+        placeBlock(p, st, r.id, n, true, x); m.remove(); savePlan(); render();
+        if (n < want) toast('Only ' + n + ' free day' + (n === 1 ? '' : 's') + ' in a row - clear later meals to make room.');
+        return;
+      }
       const b = e.target.closest('[data-r]'); if (!b) return;
       const r = S.recipes.find(x => x.id === b.dataset.r); if (!p.base) p.base = date;
       let run = 0; const map = dayMap(p); while (run < 4 && (!map[addDays(date, run)] || (cur && map[addDays(date, run)].b === cur.b))) run++;
@@ -702,7 +713,7 @@
     for (let d = 1; d <= dim; d++) {
       const iso = y + '-' + pad2(m + 1) + '-' + pad2(d), e = map[iso], r = e && byId.get(e.b.rid);
       const dow = new Date(y, m, d).getDay(), nx = e && map[addDays(iso, 1)] && map[addDays(iso, 1)].b === e.b;
-      const links = e ? `${e.k && dow !== 0 ? '<i class="lk l"></i>' : ''}${nx && dow !== 6 ? '<i class="lk r"></i>' : ''}${e.k ? '<i class="dot"></i>' : ''}` : '';
+      const links = e ? `${e.k && dow !== 0 ? '<i class="lk l"></i>' : ''}${nx && dow !== 6 ? '<i class="lk r"></i>' : ''}${e.k ? '<i class="lkdot"></i>' : ''}` : '';
       cells += `<button type="button" class="cell ${e ? 'filled' + (e.k ? ' cont' : '') : ''} ${iso === todayISO() ? 'today' : ''}" data-act="pl-day" data-d="${iso}"><span class="dn">${d}</span>${r && !e.k ? `<span class="mn">${esc(r.name)}</span>` : ''}${links}</button>`;
     }
     const tl = {}; p.blocks.forEach(b => { const k = tripKeyOf(p, b.date); (tl[k] = tl[k] || []).push(b); });
@@ -1213,7 +1224,7 @@
   // ---- recipe editor
   // ---- import a recipe from a text file
   const TPL_TEXT = `Title: Lasagna Soup
-Categories: Dinner, Lunch
+Categories: Dinner
 Subcategories: Soup
 Servings: 6
 Prep: 15 mins
@@ -1366,7 +1377,7 @@ Directions:
       ${e.id ? '' : `<div class="card import"><div class="row"><label class="btn-file alt">Upload a recipe<input type="file" id="recfile" accept=".txt,.md,.pdf,text/plain,application/pdf" hidden></label><button type="button" class="alt" data-act="paste-open">Paste text <span class="beta">Beta</span></button></div>
         <details class="tipcard"><summary>Recommended text file format</summary>
           <pre class="tip">${esc(TPL_TEXT)}</pre>
-          <ul class="small"><li>Categories: Breakfast, Lunch, Dinner, Snack, Dessert, Drinks, Seasonings/Spices</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
+          <ul class="small"><li>Categories: Breakfast, Dinner, Snack, Dessert, Drinks, Seasonings/Spices</li><li>Diet: vegan or vegetarian (optional)</li><li>Start each ingredient with a dash, each step with a number</li><li>Any line is optional. If you skip the headers, the first line becomes the title.</li></ul>
           <button type="button" class="ghost tiny" data-act="tpl-dl">Download this example</button></details></div>`}
       <form id="edit" class="card" autocomplete="off">
         ${inp('name', 'Recipe name', e.name)}
