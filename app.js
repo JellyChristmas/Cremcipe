@@ -799,6 +799,11 @@
       const t = regs[ri], p = q.shift();
       const el = document.createElement('p'); el.className = 'pr-p ' + (p.cls || '') + (p.cont ? ' cont' : ''); el.textContent = p.t;
       t.appendChild(el);
+      if (p.cls === 'pr-sec' && q.length) {   // keep a heading together with the line under it
+        const pr = document.createElement('p'); pr.className = 'pr-p'; pr.textContent = q[0].t.split(' ')[0]; t.appendChild(pr);
+        const ok = fits(t); t.removeChild(pr);
+        if (!ok) { t.removeChild(el); q.unshift(p); ri++; continue; }
+      }
       if (fits(t)) continue;
       const w = p.t.split(' '); let lo = 0, hi = w.length - 1;
       while (lo < hi) { const m = Math.ceil((lo + hi) / 2); el.textContent = w.slice(0, m).join(' '); if (fits(t)) lo = m; else hi = m - 1; }
@@ -827,7 +832,7 @@
     // ingredients
     const ing = [], dir = [];
     (r.sections || []).forEach((sec, si) => {
-      if (multi) { ing.push({ t: sec.title || 'Section ' + (si + 1), cls: 'sec' }); dir.push({ t: (sec.title || 'Section ' + (si + 1)) + ':', cls: 'sec' }); }
+      if (multi) { dir.push({ t: (sec.title || 'Section ' + (si + 1)) + ':', cls: 'pr-sec' }); }
       (sec.ingredients || []).forEach(i => ing.push({ t: fmtIng(i.text), cls: 'ing' }));
       (sec.directions || []).forEach((d, di) => dir.push({ t: (di + 1) + '. ' + fmtStep(d), cls: 'step' }));
     });
@@ -842,7 +847,7 @@
       ${img('print-bakers.png', 'left:.34in;bottom:.34in;height:1.4in;max-width:3.4in', 'pr-bk')}`);
     // notes box
     const np = []; String(r.notes || '').split('\n').filter(Boolean).forEach(t => np.push({ t, cls: 'note' }));
-    if (r.nutrition) { np.push({ t: 'Nutrition', cls: 'sec' }); String(r.nutrition).split('\n').filter(Boolean).forEach(t => np.push({ t, cls: 'note' })); }
+    if (r.nutrition) { np.push({ t: 'Nutrition', cls: 'pr-sec' }); String(r.nutrition).split('\n').filter(Boolean).forEach(t => np.push({ t, cls: 'note' })); }
     const nbox = p1.querySelector('.pr-notes');
     if (!np.length) nbox.querySelector('.pr-nh').remove();
     const nt = document.createElement('div'); nt.className = 'pr-nt'; nbox.appendChild(nt);
@@ -858,16 +863,25 @@
     const rowsAvail = Math.max(0, Math.floor((10.44 - dTop) / ROW + 0.001));
     const sideRows = Math.min(3, rowsAvail), mainRows = rowsAvail - sideRows;
     const regs = [];
-    if (mainRows > 0) regs.push(region(p1, .34, dTop, 5.62, mainRows));
-    if (sideRows > 0) regs.push(region(p1, 3.6, dTop + mainRows * ROW, 2.36, sideRows));
+    const dirRegs = [];
+    if (mainRows > 0) regs.push(region(p1, .34, dTop, 5.62, mainRows, false));
+    if (sideRows > 0) regs.push(region(p1, 3.6, dTop + mainRows * ROW, 2.36, sideRows, false));
+    regs.forEach(t => dirRegs.push(t));
     if (!mainRows && sideRows) { /* bakers only cover the left; keep side region */ }
-    if (noteLeft.length) { dir.push({ t: 'Notes (continued):', cls: 'sec' }); noteLeft.forEach(x => dir.push(x)); }
+    if (noteLeft.length) { dir.push({ t: 'Notes (continued):', cls: 'pr-sec' }); noteLeft.forEach(x => dir.push(x)); }
     const more = () => {
       const pg = mkPage(`<div class="pr-hd">${img('print-bread-icon.png', 'left:.34in;top:.1in;width:.75in', 'pr-bi')}<div class="pr-h" style="left:1.4in;top:.2in">Directions Continued:</div></div><i class="pr-ln" style="left:1.4in;width:6.76in;top:.6in"></i>
         ${img('print-sticker.png', 'right:.34in;bottom:.34in;height:1.1in;max-width:2.9in', 'pr-bk')}`);
-      return [region(pg, .34, .6, 7.82, 22), region(pg, .34, 9.4, 5.2, 3)];
+      const nr = [region(pg, .34, .6, 7.82, 22, false), region(pg, .34, 9.4, 5.2, 3, false)]; nr.forEach(t => dirRegs.push(t)); return nr;
     };
     prFill(regs, dir, more);
+    // ruled lines under every row except the rows a section heading sits on
+    dirRegs.forEach(t => {
+      const rows = Math.round(t.parentNode.offsetHeight / (ROW * IN)), skip = new Set();
+      t.querySelectorAll('.pr-sec').forEach(h => { const a = Math.round(h.offsetTop / (ROW * IN)) - 0, n = Math.max(1, Math.round(h.offsetHeight / (ROW * IN))); for (let k = 0; k < n; k++) skip.add(a + k + 1); });
+      let h = ''; for (let k = 1; k <= rows; k++) if (!skip.has(k)) h += `<i class="pr-ln" style="top:${k * ROW}in"></i>`;
+      t.parentNode.insertAdjacentHTML('afterbegin', h);
+    });
     // shrink the recipe name until it fits on one line
     const nm = p1.querySelector('.pr-name'); let fs = 22; nm.style.fontSize = fs + 'pt';
     while (nm.scrollWidth > nm.clientWidth && fs > 12) { fs -= 1; nm.style.fontSize = fs + 'pt'; }
