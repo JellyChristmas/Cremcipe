@@ -312,3 +312,42 @@ pre.tip { white-space: pre-wrap; background: var(--cream, #fff8ee); border: 1px 
 .gl-have { display: inline-flex; align-items: center; gap: 4px; font-size: max(.8rem, 10pt); white-space: nowrap; color: var(--ink); }
 .gl-have input { width: 20px; height: 20px; }
 .gl-item.have .gl-name { text-decoration: line-through; opacity: .5; }
+
+/* print */
+.ic-print { width: 22px; height: 22px; vertical-align: middle; }
+#print-root { position: absolute; left: -99999px; top: 0; width: 8.5in; color: #0F4B6A; font-family: 'Nunito', sans-serif; }
+.pp { position: relative; width: 8.5in; height: 10.98in; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
+.pp:last-child { break-after: auto; page-break-after: auto; }
+.pp img { position: absolute; }
+.pp img.pr-bk { object-fit: contain; object-position: left bottom; width: auto; z-index: 2; }
+.pp .pr-wm { opacity: 1; z-index: 0; }
+.pr-title { position: absolute; left: .34in; top: .5in; width: 7.82in; height: .6in; border: 2px solid #0F4B6A; border-radius: .18in; box-sizing: border-box; z-index: 1; }
+.pr-tl { position: absolute; left: 50%; top: -.14in; transform: translateX(-50%); background: #fff; padding: 0 .1in; font-family: 'Momo Signature', cursive; font-size: 12pt; white-space: nowrap; }
+.pr-name { position: absolute; left: .15in; right: .15in; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-family: 'Momo Signature', cursive; font-size: 22pt; white-space: nowrap; overflow: hidden; }
+.pr-meta { position: absolute; display: flex; align-items: flex-end; gap: .08in; font-size: 11pt; z-index: 1; }
+.pr-meta b { display: inline-block; border-bottom: 1px solid #b8c6cf; font-weight: 600; min-height: .24in; padding: 0 .04in; white-space: nowrap; overflow: hidden; }
+.pr-h { position: absolute; font-family: 'Momo Signature', cursive; font-size: 14pt; line-height: .4in; z-index: 1; white-space: nowrap; }
+.pr-notes { position: absolute; left: 6.2in; top: 1.24in; width: 1.96in; height: 9.42in; border: 1px solid #c9d3da; border-radius: .14in; box-sizing: border-box; background: rgba(240,242,244,.7); z-index: 1; padding: .12in; }
+.pr-nh { font-family: 'Momo Signature', cursive; font-size: 12pt; margin-bottom: .04in; }
+.pr-nt { position: absolute; left: .12in; right: .12in; top: .45in; bottom: .12in; overflow: hidden; font-size: 10pt; line-height: 1.3; }
+.pr-nt .pr-p { margin: 0 0 .06in; }
+.pr-rg { position: absolute; z-index: 1; }
+.pr-t { position: absolute; inset: 0; overflow: hidden; font-size: 11.5pt; line-height: .4in; }
+.pr-ln { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #c9d3da; z-index: 0; }
+.pr-p { margin: 0; }
+.pr-p.step { padding-left: 1.5em; text-indent: -1.5em; }
+.pr-p.step.cont, .pr-p.cont { padding-left: 0; text-indent: 0; }
+.pr-p.sec { font-weight: 700; }
+.pr-p.ing { padding-left: 1.2em; text-indent: -1.2em; font-size: 11pt; }
+.pr-p.ing::before { content: ''; display: inline-block; width: .15in; height: .15in; margin-right: .06in; vertical-align: -2px; background: url(assets/print-bullet.png) center/contain no-repeat; text-indent: 0; }
+.nobul .pr-p.ing::before { content: '•'; width: auto; height: auto; background: none; margin-right: .1in; }
+.pr-p.ing.cont::before { content: none; }
+.pr-p.note, .pr-nt .pr-p { font-size: 10pt; line-height: 1.3; }
+.pr-hd { position: absolute; left: 0; top: 0; }
+@media print {
+  @page { size: Letter; margin: 0; }
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { position: static; left: auto; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

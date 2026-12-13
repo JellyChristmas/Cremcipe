@@ -789,6 +789,93 @@
       ${form}</div>`;
   }
 
+  // ---- print (Letter, follows the two Figma templates)
+  const imgOk = src => new Promise(res => { const i = new Image(); i.onload = () => res(true); i.onerror = () => res(false); i.src = src; });
+  function prFill(regs, paras, more) {
+    const fits = t => t.scrollHeight <= t.clientHeight + 1;
+    let ri = 0; const q = paras.slice();
+    while (q.length) {
+      if (ri >= regs.length) { if (!more) break; const nr = more(); if (!nr || !nr.length) break; regs = regs.concat(nr); }
+      const t = regs[ri], p = q.shift();
+      const el = document.createElement('p'); el.className = 'pr-p ' + (p.cls || '') + (p.cont ? ' cont' : ''); el.textContent = p.t;
+      t.appendChild(el);
+      if (fits(t)) continue;
+      const w = p.t.split(' '); let lo = 0, hi = w.length - 1;
+      while (lo < hi) { const m = Math.ceil((lo + hi) / 2); el.textContent = w.slice(0, m).join(' '); if (fits(t)) lo = m; else hi = m - 1; }
+      if (lo === 0) { t.removeChild(el); q.unshift(p); ri++; continue; }
+      el.textContent = w.slice(0, lo).join(' ');
+      q.unshift({ t: w.slice(lo).join(' '), cls: p.cls, cont: true }); ri++;
+    }
+    return q;
+  }
+  async function printRecipe(r) {
+    const old = document.getElementById('print-root'); if (old) old.remove();
+    const root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root);
+    try { await document.fonts.load('20px "Momo Signature"'); await document.fonts.load('12px Nunito'); await document.fonts.ready; } catch (e) { }
+    const [hasBul, hasWm] = await Promise.all([imgOk('assets/print-bullet.png'), imgOk('assets/print-watermark.png')]);
+    if (!hasBul) root.classList.add('nobul');
+    const IN = 96, ROW = 0.4;
+    const img = (src, st, cls) => `<img class="${cls || ''}" src="assets/${src}" style="${st}" alt="" onerror="this.style.display='none'">`;
+    const wm = hasWm ? img('print-watermark.png', 'left:4.25in;top:5.9in;width:4.4in;transform:translate(-50%,-50%)', 'pr-wm') : '';
+    const mkPage = html => { const d = document.createElement('div'); d.className = 'pp'; d.innerHTML = wm + html; root.appendChild(d); return d; };
+    const region = (pg, x, y, w, rows, lines) => {
+      const g = document.createElement('div'); g.className = 'pr-rg'; g.style.cssText = `left:${x}in;top:${y}in;width:${w}in;height:${rows * ROW}in`;
+      let h = ''; if (lines !== false) for (let k = 1; k <= rows; k++) h += `<i class="pr-ln" style="top:${k * ROW}in"></i>`;
+      g.innerHTML = h + '<div class="pr-t"></div>'; pg.appendChild(g); return g.querySelector('.pr-t');
+    };
+    const multi = (r.sections || []).length > 1;
+    // ingredients
+    const ing = [], dir = [];
+    (r.sections || []).forEach((sec, si) => {
+      if (multi) { ing.push({ t: sec.title || 'Section ' + (si + 1), cls: 'sec' }); dir.push({ t: (sec.title || 'Section ' + (si + 1)) + ':', cls: 'sec' }); }
+      (sec.ingredients || []).forEach(i => ing.push({ t: fmtIng(i.text), cls: 'ing' }));
+      (sec.directions || []).forEach((d, di) => dir.push({ t: (di + 1) + '. ' + fmtStep(d), cls: 'step' }));
+    });
+    const total = [r.prep_time && 'Prep ' + r.prep_time, r.cook_time && 'Cook ' + r.cook_time].filter(Boolean).join(' · ');
+    const p1 = mkPage(`
+      <div class="pr-title"><span class="pr-tl">Crèmcipe Recipe</span><div class="pr-name">${esc(r.name)}</div></div>
+      <div class="pr-meta" style="left:.34in;top:1.2in"><span>Serves:</span><b style="width:1in">${esc(r.servings || '')}</b></div>
+      <div class="pr-meta" style="left:2.25in;top:1.2in"><span>Total Cook/Prep Time:</span><b style="width:2.3in">${esc(total)}</b></div>
+      <div class="pr-notes"><div class="pr-nh">Notes</div></div>
+      <div class="pr-h" style="left:.34in;top:1.64in">Ingredients:</div>
+      <div class="pr-h" style="left:.34in" id="pr-dh">Directions:</div>
+      ${img('print-bakers.png', 'left:.34in;bottom:.34in;height:1.4in;max-width:3.4in', 'pr-bk')}`);
+    // notes box
+    const np = []; String(r.notes || '').split('\n').filter(Boolean).forEach(t => np.push({ t, cls: 'note' }));
+    if (r.nutrition) { np.push({ t: 'Nutrition', cls: 'sec' }); String(r.nutrition).split('\n').filter(Boolean).forEach(t => np.push({ t, cls: 'note' })); }
+    const nbox = p1.querySelector('.pr-notes');
+    if (!np.length) nbox.querySelector('.pr-nh').remove();
+    const nt = document.createElement('div'); nt.className = 'pr-nt'; nbox.appendChild(nt);
+    const noteLeft = prFill([nt], np);
+    // ingredient columns: grow rows until everything fits
+    let R = 6, ingLeft;
+    for (; R <= 12; R++) {
+      p1.querySelectorAll('.pr-rg').forEach(e => e.remove());
+      const a = region(p1, .34, 2.04, 2.7, R), b = region(p1, 3.3, 1.64, 2.66, R + 1);
+      ingLeft = prFill([a, b], ing); if (!ingLeft.length) break;
+    }
+    const dTop = 2.84 + R * ROW, dh = p1.querySelector('#pr-dh'); dh.style.top = (dTop - ROW - 0.02) + 'in';
+    const rowsAvail = Math.max(0, Math.floor((10.44 - dTop) / ROW + 0.001));
+    const sideRows = Math.min(3, rowsAvail), mainRows = rowsAvail - sideRows;
+    const regs = [];
+    if (mainRows > 0) regs.push(region(p1, .34, dTop, 5.62, mainRows));
+    if (sideRows > 0) regs.push(region(p1, 3.6, dTop + mainRows * ROW, 2.36, sideRows));
+    if (!mainRows && sideRows) { /* bakers only cover the left; keep side region */ }
+    if (noteLeft.length) { dir.push({ t: 'Notes (continued):', cls: 'sec' }); noteLeft.forEach(x => dir.push(x)); }
+    const more = () => {
+      const pg = mkPage(`<div class="pr-hd">${img('print-bread-icon.png', 'left:.34in;top:.1in;width:.75in', 'pr-bi')}<div class="pr-h" style="left:1.4in;top:.2in">Directions Continued:</div></div><i class="pr-ln" style="left:1.4in;width:6.76in;top:.6in"></i>
+        ${img('print-sticker.png', 'right:.34in;bottom:.34in;height:1.1in;max-width:2.9in', 'pr-bk')}`);
+      return [region(pg, .34, .6, 7.82, 22), region(pg, .34, 9.4, 5.2, 3)];
+    };
+    prFill(regs, dir, more);
+    // shrink the recipe name until it fits on one line
+    const nm = p1.querySelector('.pr-name'); let fs = 22; nm.style.fontSize = fs + 'pt';
+    while (nm.scrollWidth > nm.clientWidth && fs > 12) { fs -= 1; nm.style.fontSize = fs + 'pt'; }
+    await Promise.all([...root.querySelectorAll('img')].map(im => im.complete ? 1 : new Promise(res => { im.onload = im.onerror = res; })));
+    window.print();
+  }
+  window.addEventListener('afterprint', () => { const o = document.getElementById('print-root'); if (o) o.remove(); });
+
   views.recipe = id => {
     const r = S.recipes.find(x => x.id === id);
     if (!r) return '<p class="empty">Recipe not found.</p><p class="center"><button data-go="recipes">Back</button></p>';
@@ -800,9 +887,9 @@
       <h1>${esc(r.name)}</h1><div class="row">${tags(r)}</div>
       ${untestedState(r) === 'untested' ? '<div class="banner"><b>Untested</b> - found elsewhere, no one has tried it yet.</div>' : (untestedState(r) === 'reviewed' ? '<div class="banner"><b>Reviewed</b> - someone has tried it, but not your household yet.</div>' : '')}
       ${meta ? `<p class="muted">${meta}</p>` : ''}${r.created_by_name && r.visibility === 'household' ? `<p class="muted">Added by ${esc(r.created_by_name)}</p>` : ''}
-      ${mine ? `<div class="row" style="margin:8px 0"><button class="alt tiny" data-go="edit/${esc(r.id)}">Edit</button>
+      <div class="row" style="margin:8px 0"><button class="alt tiny" data-act="print" data-id="${esc(r.id)}">${ic('print', '🖨️')} Print</button>${mine ? `<button class="alt tiny" data-go="edit/${esc(r.id)}">Edit</button>
         ${isAdmin() ? `<button class="ghost tiny" data-act="toggle-untested" data-id="${esc(r.id)}">${r.untested ? 'Mark as tested' : 'Mark as untested'}</button>` : ''}
-        <button class="danger tiny" data-act="delete-recipe" data-id="${esc(r.id)}">Delete</button></div>` : ''}
+        <button class="danger tiny" data-act="delete-recipe" data-id="${esc(r.id)}">Delete</button>` : ''}</div>
       ${swapNote}
       <div class="row spread" style="margin-top:10px"><h2>Ingredients</h2>
         <button class="alt tiny" data-act="uncheck" data-prefixes="${esc(r.id)}|">Uncheck all</button></div>
@@ -1566,6 +1653,7 @@ Directions:
       case 'fridge': if (S.fridge.has(d.v)) { S.fridge.delete(d.v); delete S.fqty[d.v]; } else S.fridge.add(d.v); return refreshFridge(true);
       case 'fqty': S.fqty[d.v] = Math.max(1, Math.min(99, qtyOf(d.v) + Number(d.d))); return refreshFridge(false);
       case 'fridge-clear': S.fridge = new Set(); S.fqty = {}; S.fq = ''; return render();
+      case 'print': { const r = S.recipes.find(x => x.id === d.id); if (r) printRecipe(r); return; }
       case 'uncheck': return guard(async () => {
         const prefixes = d.prefixes.split(',').filter(Boolean);
         await Promise.all(prefixes.map(p => rpc('rb_clear_checks', { p_token: S.token, p_prefix: p })));
