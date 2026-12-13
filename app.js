@@ -701,7 +701,9 @@
     for (let i = 0; i < first.getDay(); i++) cells += '<span class="cell empty"></span>';
     for (let d = 1; d <= dim; d++) {
       const iso = y + '-' + pad2(m + 1) + '-' + pad2(d), e = map[iso], r = e && byId.get(e.b.rid);
-      cells += `<button type="button" class="cell ${e ? 'filled' + (e.k ? ' cont' : '') : ''} ${iso === todayISO() ? 'today' : ''}" data-act="pl-day" data-d="${iso}"><span class="dn">${d}</span>${r ? `<span class="mn">${e.k ? '&#8627; ' : ''}${esc(r.name)}</span>` : ''}</button>`;
+      const dow = new Date(y, m, d).getDay(), nx = e && map[addDays(iso, 1)] && map[addDays(iso, 1)].b === e.b;
+      const links = e ? `${e.k && dow !== 0 ? '<i class="lk l"></i>' : ''}${nx && dow !== 6 ? '<i class="lk r"></i>' : ''}${e.k ? '<i class="dot"></i>' : ''}` : '';
+      cells += `<button type="button" class="cell ${e ? 'filled' + (e.k ? ' cont' : '') : ''} ${iso === todayISO() ? 'today' : ''}" data-act="pl-day" data-d="${iso}"><span class="dn">${d}</span>${r && !e.k ? `<span class="mn">${esc(r.name)}</span>` : ''}${links}</button>`;
     }
     const tl = {}; p.blocks.forEach(b => { const k = tripKeyOf(p, b.date); (tl[k] = tl[k] || []).push(b); });
     const tripHtml = Object.keys(tl).sort().map(k => { const [a, b2] = tripRange(p, k); return `<div class="card"><div class="row spread"><div><b>${esc(tripLabel(a, b2))}</b><div class="muted small">${tl[k].map(b => esc((byId.get(b.rid) || {}).name || '?')).join(', ')}</div></div><button class="alt tiny" data-act="pl-list" data-t="${k}">Grocery list</button></div></div>`; }).join('');
