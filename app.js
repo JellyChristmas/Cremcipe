@@ -848,7 +848,7 @@
     const nt = document.createElement('div'); nt.className = 'pr-nt'; nbox.appendChild(nt);
     const noteLeft = prFill([nt], np);
     // ingredient columns: grow rows until everything fits
-    let R = 6, ingLeft;
+    let R = 2, ingLeft;
     for (; R <= 12; R++) {
       p1.querySelectorAll('.pr-rg').forEach(e => e.remove());
       const a = region(p1, .34, 2.04, 2.7, R), b = region(p1, 3.3, 1.64, 2.66, R + 1);
