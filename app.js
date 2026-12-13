@@ -872,9 +872,46 @@
     const nm = p1.querySelector('.pr-name'); let fs = 22; nm.style.fontSize = fs + 'pt';
     while (nm.scrollWidth > nm.clientWidth && fs > 12) { fs -= 1; nm.style.fontSize = fs + 'pt'; }
     await Promise.all([...root.querySelectorAll('img')].map(im => im.complete ? 1 : new Promise(res => { im.onload = im.onerror = res; })));
+    const fname = (String(r.name || 'Recipe').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Recipe');
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios || window.__forcePdf) return printPdf(root, fname);
+    prevTitle = document.title; document.title = fname;   // Save as PDF defaults to the recipe name
     window.print();
   }
-  window.addEventListener('afterprint', () => { const o = document.getElementById('print-root'); if (o) o.remove(); });
+  let prevTitle = null;
+  const loadJs = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.appendChild(s); });
+  // iPhone/iPad can't print from the home-screen app, so build a PDF and hand it to the share sheet (Print, Save to Files...)
+  async function printPdf(root, fname) {
+    toast('Making your PDF...');
+    try {
+      if (!window.html2canvas) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      if (!window.jspdf) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      const pdf = new window.jspdf.jsPDF({ unit: 'in', format: 'letter' });
+      const pages = [...root.querySelectorAll('.pp')];
+      for (let k = 0; k < pages.length; k++) {
+        const c = await window.html2canvas(pages[k], { scale: 2, backgroundColor: '#fff', useCORS: true, scrollX: 0, scrollY: 0, windowWidth: 816, onclone: d => { const o = d.getElementById('print-root'); if (o) { o.style.left = '0'; o.style.top = '0'; } } });
+        if (k) pdf.addPage('letter');
+        pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 8.5, 11);
+      }
+      const blob = pdf.output('blob'), file = new File([blob], fname + '.pdf', { type: 'application/pdf' });
+      root.remove();
+      const url = URL.createObjectURL(blob);
+      const m = document.createElement('div'); m.className = 'modal';
+      m.innerHTML = `<div class="modal-card"><h3>${esc(fname)}</h3><p class="muted small">Your PDF is ready. Use Share to print it or save it to Files.</p>
+        <p><button type="button" data-share="1">Share / Print</button> <a class="btnlink" href="${url}" download="${esc(fname)}.pdf">Download</a></p>
+        <p style="margin:12px 0 0"><button type="button" class="ghost tiny" data-close="1">Close</button></p></div>`;
+      m.addEventListener('click', e => {
+        e.stopPropagation();
+        if (e.target === m || e.target.dataset.close) { m.remove(); URL.revokeObjectURL(url); return; }
+        if (e.target.dataset.share) {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: fname }).catch(() => { });
+          else window.open(url, '_blank');
+        }
+      });
+      document.body.appendChild(m);
+    } catch (e) { root.remove(); toast('Could not make the PDF. Check your connection and try again.'); }
+  }
+  window.addEventListener('afterprint', () => { const o = document.getElementById('print-root'); if (o) o.remove(); if (prevTitle != null) { document.title = prevTitle; prevTitle = null; } });
 
   views.recipe = id => {
     const r = S.recipes.find(x => x.id === id);
