@@ -4,7 +4,7 @@
 
   const CATS = ['Breakfast', 'Dinner', 'Snack', 'Dessert', 'Drinks', 'Seasonings/Spices'];
   // Assumed to be in every kitchen, so they never block a "What's in the fridge?" match.
-  const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'oil', 'olive oil', 'vegetable oil', 'water']);
+  const PANTRY = new Set(['salt', 'sea salt', 'kosher salt', 'pepper', 'black pepper', 'whole peppercorns', 'peppercorns', 'black peppercorns', 'oil', 'olive oil', 'vegetable oil', 'water']);
   // Plain salt, pepper, oils and water in any wording ("salt & pepper", "extra virgin olive oil", "ground black pepper").
   // Garlic salt, cayenne pepper, bell peppers and so on are different ingredients and are NOT included.
   const PANTRY_RE = /^((sea|kosher|table|fine|coarse|flaky|himalayan|ground|black|white|cracked|fresh|freshly|cracked)\s+)*(salt|pepper)(\s*(,|&|and|\/)\s*((sea|kosher|table|fine|coarse|ground|black|white|cracked|freshly|fresh)\s+)*(salt|pepper))?(\s+to taste)?$|(^|\s)oil$|^((filtered|tap|cold|warm|hot|boiling|ice)\s+)?water$/;
@@ -113,7 +113,7 @@
     ['cornstarch', 'Grains & Baking', 'cornstarch'], ['baking powder', 'Grains & Baking', 'baking powder'], ['baking soda', 'Grains & Baking', 'baking soda'],
     ['frozen fries', 'Grains & Baking', 'frozen fries'],
     ['basil', 'Spices & Herbs', 'basil'], ['dried basil', 'Spices & Herbs', 'basil'], ['oregano', 'Spices & Herbs', 'oregano'],
-    ['thyme', 'Spices & Herbs', 'thyme'], ['parsley', 'Spices & Herbs', 'parsley'], ['cilantro', 'Spices & Herbs', 'cilantro'],
+    ['thyme', 'Spices & Herbs', 'thyme'], ['parsley', 'Spices & Herbs', 'parsley'], ['cilantro', 'Spices & Herbs', 'cilantro'], ['fenugreek leaves', 'Spices & Herbs', 'fenugreek'], ['ginger', 'Vegetables', 'ginger'],
     ['chives', 'Spices & Herbs', 'chives'], ['rosemary', 'Spices & Herbs', 'rosemary'], ['mint', 'Spices & Herbs', 'mint'],
     ['cumin', 'Spices & Herbs', 'cumin'], ['paprika', 'Spices & Herbs', 'paprika'], ['chili powder', 'Spices & Herbs', 'chili powder'],
     ['cayenne pepper', 'Spices & Herbs', 'cayenne pepper'], ['red pepper flakes', 'Spices & Herbs', 'red pepper flakes'],
@@ -136,7 +136,7 @@
     ENTRY[e.label] = e; (SWAPS[e.group] = SWAPS[e.group] || []).push(e);
   });
   // Old names still work, so existing recipes keep matching.
-  ENTRY['garlic clove'] = ENTRY['garlic cloves'] = ENTRY['garlic']; ['lime', 'lemon', 'orange'].forEach(f => { ENTRY[f + ' juice'] = ENTRY[f + ' zest'] = ENTRY[f]; }); ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
+  ENTRY['garlic clove'] = ENTRY['garlic cloves'] = ENTRY['garlic']; ['lime', 'lemon', 'orange'].forEach(f => { ENTRY[f + ' juice'] = ENTRY[f + ' zest'] = ENTRY[f]; }); ENTRY['beef crumbles'] = ENTRY['beef alt']; ENTRY['green chilies'] = ENTRY['green chili'] = ENTRY['green chilli'] = ENTRY['green chillies'] = ENTRY['chili pepper']; ENTRY['double cream'] = ENTRY['heavy whipping cream'] = ENTRY['heavy cream']; ENTRY['coriander seeds'] = ENTRY['coriander seed'] = ENTRY['coriander']; ENTRY['fenugreek'] = ENTRY['dried fenugreek leaves'] = ENTRY['fenugreek leaves']; ENTRY['chicken thighs'] = ENTRY['chicken thigh'] = Object.assign({}, ENTRY['chicken'], { label: 'chicken thighs' }); ENTRY['black bean soup'] = ENTRY['black beans']; ENTRY['steak'] = ENTRY['beef steak']; ENTRY['steak alt'] = ENTRY['beef steak alt'];
   const canon = l => (ENTRY[l] ? ENTRY[l].label : l);
   // Proteins are grouped by animal (beef, chicken...), then listed alphabetically inside each group.
   const ANIMALS = ['beef', 'chicken', 'chorizo', 'fish', 'pork', 'sausage', 'shrimp', 'turkey'];
@@ -1845,7 +1845,7 @@ Directions:
         document.body.appendChild(m); document.getElementById('pastebox').focus(); return;
       }
       case 'export-recipes': {
-        const data = S.recipes.map(r => ({ name: r.name, categories: r.categories, subcategories: r.subcategories, diet: r.diet, untested: r.untested, visibility: r.visibility, household: r.household_name || null, servings: r.servings, prep_time: r.prep_time, cook_time: r.cook_time, notes: r.notes, sections: r.sections }));
+        const data = S.recipes.map(r => ({ name: r.name, categories: r.categories, subcategories: r.subcategories, diet: r.diet, untested: r.untested, visibility: r.visibility, household: r.household_name || null, servings: r.servings, prep_time: r.prep_time, cook_time: r.cook_time, source: r.source, notes: r.notes, nutrition: r.nutrition, sections: r.sections }));
         const url = URL.createObjectURL(new Blob([JSON.stringify({ exported: new Date().toISOString(), recipes: data }, null, 1)], { type: 'application/json' }));
         const el2 = document.createElement('a'); el2.href = url; el2.download = 'cremcipe-recipes.json'; document.body.appendChild(el2); el2.click(); el2.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
         toast('Exported ' + data.length + ' recipes'); return;
