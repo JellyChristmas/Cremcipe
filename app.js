@@ -592,13 +592,24 @@
     p.blocks.push(mult > 1 ? { date, rid, n, manual: !!manual, mult } : { date, rid, n, manual: !!manual });
     p.blocks.sort((x, y) => x.date.localeCompare(y.date));
   }
+  // how much of each whole item (onion, package of spinach...) a recipe uses, in whole units
+  function needsOf(r, people, mult) {
+    const m = new Map();
+    (r.sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
+      const nd = needOf(r, i, people, mult); if (!nd || nd.v === null || nd.k === 'raw') return;
+      const pk = pkgOf(nd.key); let u = null;
+      if (nd.k === 'prod') u = nd.v; else if (pk && pk.k === nd.k) u = nd.v / pk.s;
+      if (u) m.set(nd.key, (m.get(nd.key) || 0) + u);
+    }));
+    return m;
+  }
+  const wasteOf = x => Math.ceil(x - 1e-6) - x;
   function autoPlan(p) {
     const recs = planRecipes(S.planHid); if (!recs.length) return 0;
     const byId = new Map(S.recipes.map(r => [r.id, r]));
     const first = new Date(S.planMonth.y, S.planMonth.m, 1), last = isoOf(new Date(S.planMonth.y, S.planMonth.m + 1, 0));
     const from = isoOf(first) > todayISO() ? isoOf(first) : todayISO();
-    const pset = new Map(recs.map(r => [r.id, perishOf(r)]));
-    const freq = {}; pset.forEach(s => s.forEach(g => { freq[g] = (freq[g] || 0) + 1; }));
+    const nmap = new Map(recs.map(r => [r.id, needsOf(r, p.people, 1)]));
     let placed = 0;
     for (let d = from; d <= last; d = addDays(d, 1)) {
       const map = dayMap(p); if (map[d]) continue;
@@ -606,12 +617,17 @@
       let run = 0; while (run < 4 && d >= from && addDays(d, run) <= last && !map[addDays(d, run)]) run++;
       const prev = map[addDays(d, -1)], next = map[addDays(d, 1)];
       const prevT = prev && byId.get(prev.b.rid) ? typeKey(byId.get(prev.b.rid)) : null, nextT = next && byId.get(next.b.rid) ? typeKey(byId.get(next.b.rid)) : null;
-      const tk = tripKeyOf(p, d), [t0, t1] = tripRange(p, tk), tripCount = {};
-      p.blocks.filter(b => b.date >= t0 && b.date <= t1).forEach(b => { const r = byId.get(b.rid); if (r) perishOf(r).forEach(g => { tripCount[g] = (tripCount[g] || 0) + 1; }); });
+      const tk = tripKeyOf(p, d), [t0, t1] = tripRange(p, tk), tripNeed = new Map();
+      p.blocks.filter(b => b.date >= t0 && b.date <= t1).forEach(b => { const r = byId.get(b.rid); if (r) needsOf(r, p.people, b.mult || 1).forEach((u, k) => tripNeed.set(k, (tripNeed.get(k) || 0) + u)); });
       const wkStart = addDays(d, -((dateOf(d).getDay() + 6) % 7)), wkEnd = addDays(wkStart, 6);
       const typeDays = t => Object.keys(map).filter(k => k >= wkStart && k <= wkEnd && byId.get(map[k].b.rid) && typeKey(byId.get(map[k].b.rid)) === t).length;
       const recent = rid => p.blocks.some(b => b.rid === rid && Math.abs(diffDays(b.date, d)) < 7);
-      const score = r => { const n = Math.min(daysFor(r, p.people), run); let s = 0; pset.get(r.id).forEach(g => { s += (tripCount[g] || 0) * 3 + (Object.keys(tripCount).length ? 0 : (freq[g] || 0) * .2); }); let h = 0; (d + r.id).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) % 997; }); return s + h / 1000 - (n > 1 ? 0 : 0); };
+      const uses = rid => p.blocks.filter(b => b.rid === rid).length;
+      const score = r => {
+        let g = 0; nmap.get(r.id).forEach((u, k) => { const T = tripNeed.get(k) || 0; if (T > 0) g += wasteOf(T) + wasteOf(u) - wasteOf(T + u); });   // waste saved by buying these together
+        let h = 0; (d + r.id).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) % 997; });
+        return Math.min(g, 3) * 2 - uses(r.id) * 4 + h / 1000;   // saving leftovers first, then rotate through every recipe
+      };
       const pick = (strict) => recs.filter(r => { const t = typeKey(r), n = Math.min(daysFor(r, p.people), run); return t !== prevT && t !== nextT && (!strict || (!recent(r.id) && typeDays(t) + n <= 3)); }).sort((x, y) => score(y) - score(x))[0];
       const r = pick(true) || pick(false) || recs.filter(x => typeKey(x) !== prevT)[0] || recs[0];
       placeBlock(p, d, r.id, Math.min(daysFor(r, p.people), run), false); placed++;
@@ -625,34 +641,162 @@
     return [W || (fr ? '' : 1), fr].filter(x => x !== '').join(' ');
   }
   const UNIT_RE = /(Tbsp|tsp|Cups?|fl oz|oz|lb|g|kg|ml|l|qt|pt|gal|pkg|Cans?|Cloves?|Pinch(?:es)?|Dash(?:es)?|Bunch(?:es)?|Sticks?|Slices?|Sprigs?)\b/i;
+  // ---- grocery engine: turns recipe amounts into things you can actually buy
+  const WT = { oz: 1, lb: 16, g: 1 / 28.3495, kg: 35.274 };
+  const VOLF = { tsp: 1 / 6, tbsp: .5, cup: 8, floz: 1, pt: 16, qt: 32, gal: 128, ml: 1 / 29.5735, l: 33.814 };   // to fl oz
+  const SPV = { tsp: 1, tbsp: 3, cup: 48, floz: 6, pt: 96, qt: 192, gal: 768, ml: 1 / 4.9289, l: 202.88 };       // to tsp
+  const UWORDS = [[/^(?:tbsps?|tablespoons?)/, 'tbsp'], [/^(?:tsps?|teaspoons?)/, 'tsp'], [/^cups?/, 'cup'], [/^fl\.?\s*oz/, 'floz'], [/^(?:oz|ounces?)/, 'oz'], [/^(?:lbs?|pounds?)/, 'lb'], [/^(?:kg|kilograms?)/, 'kg'], [/^(?:g|grams?)/, 'g'], [/^(?:ml|milliliters?)/, 'ml'], [/^(?:l|liters?|litres?)/, 'l'], [/^(?:qts?|quarts?|quartz)/, 'qt'], [/^(?:pt|pints?)/, 'pt'], [/^gal(?:lons?)?/, 'gal'], [/^cans?/, 'can'], [/^cloves?/, 'clove'], [/^pinch(?:es)?/, 'pinch'], [/^dash(?:es)?/, 'dash'], [/^bunch(?:es)?/, 'bunch'], [/^sticks?/, 'stick'], [/^slices?/, 'slice'], [/^sprigs?/, 'sprig'], [/^box(?:es)?/, 'box'], [/^jars?/, 'jar'], [/^bags?/, 'bag'], [/^(?:packages?|pkgs?|packs?)/, 'pkg'], [/^blocks?/, 'block'], [/^heads?/, 'head'], [/^stalks?/, 'stalk'], [/^bulbs?/, 'head']];
+  const NUMRE = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+[½¼¾⅓⅔]?|[½¼¾⅓⅔])';
+  const UFRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3 };
+  function toNum(s) {
+    s = String(s).trim(); let m;
+    if ((m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3];
+    if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2];
+    if ((m = s.match(/^(\d+)([½¼¾⅓⅔])$/))) return +m[1] + UFRAC[m[2]];
+    if (UFRAC[s]) return UFRAC[s];
+    return parseFloat(s) || 0;
+  }
+  const unitFix = u => ({ 'fl oz': 'floz' }[u.toLowerCase()] || u.toLowerCase());
+  // "3-4 Cups" uses the high end so you never run short
+  function parseIng(text) {
+    const t = fmtIng(text).replace(/^Optional:\s*/i, '');
+    let m = t.match(/^(\d+)\s+(\d+(?:\.\d+)?)\s*oz\s+cans?\b/i);
+    if (m) return { v: +m[1], u: 'can', size: { v: +m[2], u: 'oz' } };
+    m = t.match(new RegExp('^(' + NUMRE + ')(?:\\s*(?:-|–|to)\\s*(' + NUMRE + '))?\\s*', 'i'));
+    if (!m) return { v: null, u: '' };
+    const v = toNum(m[2] || m[1]); let rest = t.slice(m[0].length), size = null;
+    const pre = new RegExp('^\\(\\s*(' + NUMRE + ')\\s*(oz|g|fl oz|lb|ml)\\s*\\)\\s*', 'i');
+    let pm = rest.match(pre); if (pm) { size = { v: toNum(pm[1]), u: unitFix(pm[2]) }; rest = rest.slice(pm[0].length); }
+    const rl = rest.toLowerCase(); let u = '', len = 0;
+    for (const [re, x] of UWORDS) { const k = rl.match(re); if (k && !/^[a-z]/.test(rl.slice(k[0].length))) { u = x; len = k[0].length; break; } }
+    if (u && !size) { pm = rest.slice(len).trim().match(pre); if (pm) size = { v: toNum(pm[1]), u: unitFix(pm[2]) }; }
+    return { v, u, size };
+  }
+  // ounces per cup, for solids that are bought by weight
+  const DENS = [[/almond flour/, 3.4], [/semolina/, 5.6], [/flour/, 4.25], [/powdered sugar|confectioner/, 4], [/brown sugar/, 7.5], [/sugar/, 7], [/cornstarch/, 4.5], [/butter/, 8], [/sour cream|yogurt|mayo/, 8.5], [/tahini|peanut butter|almond butter/, 9], [/honey|syrup|molasses/, 12], [/rice|quinoa/, 6.5], [/lentil/, 7], [/oats/, 3], [/pine nuts/, 5], [/hemp/, 5.5], [/nutritional yeast/, 2.4], [/chickpea|bean/, 6.5], [/parmesan|parmigiano|romano/, 3.5], [/cheese|mozzarella|cheddar|jack/, 4], [/nut|almond|walnut|pecan/, 4.5], [/pasta|noodle|macaroni|spaghetti/, 3.5], [/breadcrumb/, 4], [/cocoa/, 3], [/tomato paste/, 8.5]];
+  const LIQ_RE = /\b(milk|cream|broth|stock|juice|vinegar|wine|water|half and half|buttermilk)\b/, NOTLIQ_RE = /sour cream|cream cheese|ice cream|cream of tartar/;
+  const LEAFY_RE = /spinach|basil|cilantro|parsley|kale|arugula|lettuce|mint|dill|chive/;
+  const PCOUNT = [[/onion|shallot/, 1], [/leek/, 1], [/potato/, 1], [/bell pepper/, 1], [/carrot/, 2], [/celery/, 2], [/zucchini|squash|eggplant/, .5], [/tomato/, 1]];   // items per cup chopped
+  const CT_UNITS = ['can', 'box', 'jar', 'bag', 'pkg', 'block', 'bunch', 'head', 'stick', 'slice', 'sprig', 'stalk', 'clove'];
+  // sold only in these sizes (kept behind the scenes)
+  const PKG = [[/spinach/, { s: 10, k: 'wt', t: 'bag' }], [/basil/, { s: 5, k: 'wt', t: 'container' }], [/mozzarella/, { s: 8, k: 'wt', t: 'bag' }], [/tor+illa (?:strips|chips)/, { s: 11, k: 'wt', t: 'bag' }], [/^honey$/, { s: 12, k: 'wt', t: 'jar' }], [/heavy (?:whipping )?cream/, { s: 16, k: 'vol', t: 'carton' }], [/(?:broth|stock)/, { s: 32, k: 'vol', t: 'box' }], [/pita|pitta/, { s: 6, k: 'ct', t: 'pack' }]];
+  const PERSERV = [[/mozzarella/, { k: 'wt', v: 1 }], [/^honey$/, { k: 'wt', v: 21 / 28.3495 }], [/tor+illa (?:strips|chips)/, { k: 'wt', v: 28 / 28.3495 }], [/pita|pitta/, { k: 'ct', v: 1, label: 'pita' }]];
+  const CT_SIZE = [[/marinara|pasta sauce/, '24 oz']];
+  const pkgOf = key => { for (const [re, d] of PKG) if (re.test(key)) return d; return null; };
+  const rowKeyOf = c => /^(?:white |yellow |sweet |spanish )?onions?$/.test(c) ? 'onion' : /^(?:shallots?|red onions?)$/.test(c) ? 'shallot' : c;
+  const ROWLABEL = { onion: 'Onion (white or yellow)', shallot: 'Shallot or Red Onion' };
+  const isProduce = c => c === 'Vegetables' || c === 'Fruits';
+  function needOf(r, i, people, mult) {
+    const n = norm(i.name) || guessName(i.text || ''); if (!n || isPantry(n)) return null;
+    const cat = catOf(n); let c = canon(n);
+    if (isProduce(cat) && !/(?:us|ss)$/.test(c)) c = /(?:ch|sh|x|o)es$/.test(c) ? c.replace(/es$/, '') : c.replace(/s$/, '');
+    const key = rowKeyOf(c), f = mult || 1;
+    const pr = parseIng(i.text || ''), vt = fmtIng(i.text || '').toLowerCase();
+    const vm = vt.match(/(white|yellow|sweet|red) onion|shallot/);
+    const base = { key, variety: vm ? vm[0] : null, name: c };
+    if (pr.v === null) {
+      if (!(r.subcategories || []).some(s => /condiment/i.test(s))) for (const [re, ps] of PERSERV) if (re.test(c)) { const sv = (servNum(r) || people || 4) * f; return Object.assign(base, { k: ps.k, v: ps.v * sv, label: ps.label || '' }); }
+      return Object.assign(base, { k: 'raw', v: null, u: '' });
+    }
+    const v = pr.v * f, u = pr.u;
+    if (WT[u]) return Object.assign(base, { k: 'wt', v: v * WT[u] });
+    if (u === 'pinch' || u === 'dash') return Object.assign(base, { k: 'sp', v: v / 8 });
+    if (SPV[u]) {
+      const cups = v * SPV[u] / 48;
+      if (cat === 'Spices & Herbs') return Object.assign(base, { k: 'sp', v: v * SPV[u] });
+      if (isProduce(cat) || LEAFY_RE.test(c)) {
+        if (LEAFY_RE.test(c)) return Object.assign(base, { k: 'wt', v: cups });
+        if (/garlic/.test(c)) return Object.assign(base, { k: 'ct', v: v * SPV[u], label: 'clove' });
+        for (const [re, per] of PCOUNT) if (re.test(c)) return Object.assign(base, { k: 'prod', v: cups * per });
+        return Object.assign(base, { k: 'raw', v, u });
+      }
+      if (LIQ_RE.test(c) && !NOTLIQ_RE.test(c)) return Object.assign(base, { k: 'vol', v: v * VOLF[u] });
+      for (const [re, d] of DENS) if (re.test(c)) return Object.assign(base, { k: 'wt', v: cups * d });
+      return Object.assign(base, { k: 'raw', v, u });
+    }
+    if (u === 'head' && /garlic/.test(c)) return Object.assign(base, { k: 'ct', v: v * 10, label: 'clove' });
+    if (CT_UNITS.includes(u)) {
+      let label = u; if (pr.size) label += ' (' + pr.size.v + ' ' + (pr.size.u === 'floz' ? 'fl oz' : pr.size.u) + ')';
+      else for (const [re, sz] of CT_SIZE) if (re.test(c)) label += ' (' + sz + ')';
+      return Object.assign(base, { k: 'ct', v, label });
+    }
+    if (/\beggs?\b/.test(c)) return Object.assign(base, { k: 'ct', v, label: 'egg' });
+    if (/garlic/.test(c)) return Object.assign(base, { k: 'ct', v, label: 'clove' });
+    if (isProduce(cat)) return Object.assign(base, { k: 'prod', v });
+    return Object.assign(base, { k: 'ct', v, label: '' });
+  }
+  const r1 = x => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
+  const fmtWt = oz => oz >= 16 ? r1(oz) + ' oz (' + r1(oz / 16) + ' lb, ' + Math.round(oz * 28.3495) + ' g)' : r1(oz) + ' oz (' + Math.round(oz * 28.3495) + ' g)';
+  const fmtVol = fl => r1(fl) + ' fl oz (' + Math.round(fl * 29.5735) + ' ml)';
+  function fmtSp(t) {
+    const tb = Math.floor(t / 3 + 1e-6), rest = t - tb * 3, parts = [];
+    if (tb) parts.push(fmtAmt(tb) + ' Tbsp');
+    if (rest > .06) parts.push((rest < .2 ? '1/8' : fmtAmt(rest)) + ' tsp');
+    return parts.join(' ') || '1/8 tsp';
+  }
+  const plural = (n, w) => !w ? '' : n > 1 ? w.replace(/^(\S+)/, a => /(?:ch|sh|x|s)$/.test(a) ? a + 'es' : a + 's') : w;
+  function rowText(row) {
+    const parts = [], pk = pkgOf(row.key);
+    if (pk && row[pk.k] > 0 && pk.k !== 'ct') {
+      const tot = row[pk.k], nPk = Math.ceil(tot / pk.s - 1e-6), unit = pk.k === 'wt' ? 'oz' : 'fl oz';
+      parts.push(nPk + ' × ' + pk.s + ' ' + unit + ' ' + pk.t + (nPk > 1 ? (/x$|s$/.test(pk.t) ? 'es' : 's') : '') + ' <small>(using ' + (pk.k === 'wt' ? r1(tot) + ' oz' : r1(tot) + ' fl oz') + ', ' + r1(nPk * pk.s - tot) + ' ' + unit + ' left)</small>');
+    } else {
+      if (row.wt) parts.push(fmtWt(row.wt));
+      if (row.vol) parts.push(fmtVol(row.vol));
+    }
+    if (row.sp) parts.push(fmtSp(row.sp));
+    if (row.prod) { const nb = Math.ceil(row.prod - 1e-6); parts.push('× ' + nb + (Math.abs(nb - row.prod) > .05 ? ' <small>(need ' + fmtAmt(row.prod) + ')</small>' : '')); }
+    Object.keys(row.ct).forEach(l => {
+      const cnt = row.ct[l], p2 = pkgOf(row.key);
+      if (p2 && p2.k === 'ct') { const nPk = Math.ceil(cnt / p2.s - 1e-6); parts.push(nPk + ' × ' + p2.t + ' of ' + p2.s + ' <small>(using ' + r1(cnt) + ')</small>'); }
+      else parts.push('At least ' + r1(Math.ceil(cnt - 1e-6)) + (l ? ' ' + (l === 'egg' ? 'eggs' : plural(Math.ceil(cnt - 1e-6), l)) : '') + (l === 'clove' && /garlic/.test(row.key) ? ' <small>(about ' + Math.ceil(cnt / 10 - 1e-6) + ' head' + (cnt > 10 ? 's' : '') + ')</small>' : ''));
+    });
+    Object.keys(row.raw).forEach(u => { if (row.raw[u]) parts.push(fmtAmt(row.raw[u]) + (u ? ' ' + ({ tbsp: 'Tbsp', tsp: 'tsp', cup: row.raw[u] > 1 ? 'cups' : 'cup', floz: 'fl oz' }[u] || u) : '')); });
+    return parts.join(' + ');
+  }
   function buildList(p, tripKey) {
-    const [t0, t1] = tripRange(p, tripKey), items = new Map(), byId = new Map(S.recipes.map(r => [r.id, r]));
+    const [t0, t1] = tripRange(p, tripKey), rows = new Map(), byId = new Map(S.recipes.map(r => [r.id, r]));
     const meals = p.blocks.filter(b => b.date >= t0 && b.date <= t1);
     meals.forEach(b => { const r = byId.get(b.rid); if (!r) return;
       (r.sections || []).forEach(sec => (sec.ingredients || []).forEach(i => {
-        const n = norm(i.name) || guessName(i.text || ''); if (!n || isPantry(n)) return;
-        const key = canon(n);
-        const v = qtyNum(i.text), m = fmtIng(i.text).match(QTY_BOLD), um = m ? m[1].match(UNIT_RE) : null;
-        const unit = um ? um[1].toLowerCase().replace(/^(cup|can|clove|slice|stick|sprig)s$/, '$1').replace(/^(pinch|dash|bunch)es$/, '$1') : '';
-        let it = items.get(key); if (!it) items.set(key, it = { key, amts: {} });
-        it.amts[unit] = (it.amts[unit] || 0) + (v === null ? 1 : v) * (b.mult || 1);
+        const nd = needOf(r, i, p.people, b.mult); if (!nd) return;
+        let row = rows.get(nd.key); if (!row) rows.set(nd.key, row = { key: nd.key, label: ROWLABEL[nd.key] || '', wt: 0, vol: 0, sp: 0, prod: 0, ct: {}, raw: {}, uses: [] });
+        if (nd.k === 'raw') { if (nd.v !== null) row.raw[nd.u] = (row.raw[nd.u] || 0) + nd.v; }
+        else if (nd.k === 'ct') row.ct[nd.label || ''] = (row.ct[nd.label || ''] || 0) + nd.v;
+        else row[nd.k] += nd.v;
+        row.uses.push({ date: b.date, rid: r.id, rname: r.name, variety: nd.variety, v: nd.v, k: nd.k });
       })); });
-    (((p.basics || {})[tripKey] || {}).items || []).forEach(x => { if (!items.has(x)) items.set(x, { key: x, amts: {} }); });
-    return { items: [...items.values()], meals: meals.length };
+    (((p.basics || {})[tripKey] || {}).items || []).forEach(x => { if (!rows.has(x)) rows.set(x, { key: x, label: '', wt: 0, vol: 0, sp: 0, prod: 0, ct: {}, raw: {}, uses: [] }); });
+    const items = [...rows.values()].map(row => {
+      const names = [...new Set(row.uses.map(u => u.rname))];
+      const vs = [...new Set(row.uses.map(u => u.variety).filter(Boolean))];
+      const note = (ROWLABEL[row.key] && names.length > 1 && vs.length > 1) ? 'Used in ' + names.join(', ') + '. Buy one kind (' + vs[0] + ') and use it in all of them.' : '';
+      return Object.assign(row, { text: rowText(row), note });
+    });
+    return { items, meals: meals.length };
   }
-  const amtText = it => Object.keys(it.amts).filter(u => u || it.amts[u]).map(u => u ? fmtAmt(it.amts[u]) + ' ' + u : '× ' + fmtAmt(it.amts[u]).replace(/^1$/, '1')).join(' + ');
+  const amtText = it => it.text;
+  // when two recipes in a trip name different onions, tell the later one to use the first one's
+  function swapNotes(p, block) {
+    const tk = tripKeyOf(p, block.date), L = buildList(p, tk), out = [];
+    L.items.forEach(row => { if (!ROWLABEL[row.key]) return;
+      const us = row.uses.slice().sort((a, b) => a.date.localeCompare(b.date)), f = us[0];
+      us.forEach(u => { if (u.rid === block.rid && u.date === block.date && f && f.rid !== u.rid && f.variety && u.variety && f.variety !== u.variety) out.push('Use the ' + f.variety + ' from ' + f.rname + '.'); });
+    });
+    return [...new Set(out)];
+  }
   function showList(tripKey) {
     const p = curPlan(), [t0, t1] = tripRange(p, tripKey), L = buildList(p, tripKey);
     const ck = new Set(JSON.parse(lsGet('rb_plchk_' + S.planHid + '_' + tripKey) || '[]'));
     p.have = p.have || {}; const have = new Set(p.have[tripKey] || []);
     const bycat = {}; L.items.forEach(it => { const c = catOf(it.key) || 'Pantry & Other'; (bycat[c] = bycat[c] || []).push(it); });
-    const row = it => `<div class="gl-item ${have.has(it.key) ? 'have' : ''}"><input type="checkbox" class="gl-got" data-k="${esc(it.key)}" aria-label="Got it" ${ck.has(it.key) ? 'checked' : ''} ${have.has(it.key) ? 'disabled' : ''}><span class="gl-name"><b>${esc(disp(it.key))}</b>${amtText(it) ? ' <span class="muted">' + esc(amtText(it)) + '</span>' : ''}</span><label class="gl-have"><input type="checkbox" data-have="${esc(it.key)}" ${have.has(it.key) ? 'checked' : ''}> In cupboard</label></div>`;
+    const row = it => `<div class="gl-item ${have.has(it.key) ? 'have' : ''}"><input type="checkbox" class="gl-got" data-k="${esc(it.key)}" aria-label="Got it" ${ck.has(it.key) ? 'checked' : ''} ${have.has(it.key) ? 'disabled' : ''}><span class="gl-name"><b>${esc(it.label || disp(it.key))}</b>${amtText(it) ? ' <span class="muted">' + amtText(it) + '</span>' : ''}${it.note ? '<br><span class="muted small">' + esc(it.note) + '</span>' : ''}</span><label class="gl-have"><input type="checkbox" data-have="${esc(it.key)}" ${have.has(it.key) ? 'checked' : ''}> In cupboard</label></div>`;
     const html = FCATS.filter(c => bycat[c]).map(c => `<h4 class="gl-cat">${esc(c)}</h4>` + bycat[c].sort((x, y) => x.key.localeCompare(y.key)).map(row).join('')).join('');
     const old = document.querySelector('.modal'); if (old) old.remove();
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = `<div class="modal-card"><h3>Grocery list</h3><p class="muted small">${esc(tripLabel(t0, t1))} &middot; ${L.meals} meal${L.meals === 1 ? '' : 's'}. Tick "In cupboard" for anything you already have, and tick the round box as you shop.</p>${html || '<p class="muted">Nothing to buy yet.</p>'}<div class="row" style="margin-top:12px"><button type="button" class="alt" data-copy="1">Copy list</button><button type="button" class="ghost" data-close="1">Close</button></div></div>`;
     m.addEventListener('click', e => { e.stopPropagation(); if (e.target === m || e.target.dataset.close) return m.remove();
-      if (e.target.dataset.copy) { const txt = L.items.filter(it => !have.has(it.key)).map(it => '- ' + disp(it.key) + (amtText(it) ? ' ' + amtText(it) : '')).join('\n'); try { navigator.clipboard.writeText(txt); toast('Copied'); } catch (x) { toast('Could not copy'); } } });
+      if (e.target.dataset.copy) { const txt = L.items.filter(it => !have.has(it.key)).map(it => '- ' + (it.label || disp(it.key)) + (amtText(it) ? ' ' + amtText(it).replace(/<[^>]+>/g, '') : '')).join('\n'); try { navigator.clipboard.writeText(txt); toast('Copied'); } catch (x) { toast('Could not copy'); } } });
     m.addEventListener('change', e => {
       const k = e.target.dataset.k, hk = e.target.dataset.have;
       if (k) { e.target.checked ? ck.add(k) : ck.delete(k); lsSet('rb_plchk_' + S.planHid + '_' + tripKey, JSON.stringify([...ck])); return; }
@@ -676,7 +820,7 @@
     const old = document.querySelector('.modal'); if (old) old.remove();
     const m = document.createElement('div'); m.className = 'modal';
     const list = q => recs.filter(r => !q || r.name.toLowerCase().includes(q)).map(r => `<button type="button" class="chip" data-r="${esc(r.id)}">${esc(r.name)}${daysFor(r, p.people) > 1 ? ' (' + daysFor(r, p.people) + ' days)' : ''}</button>`).join('') || '<p class="muted">No dinner recipes found.</p>';
-    m.innerHTML = `<div class="modal-card"><h3>${esc(tripLabel(date, date))}</h3><input type="search" id="plq" placeholder="Search dinners" style="margin-bottom:8px"><div class="chips modal-list" id="pllist">${list('')}</div>${cur ? `<div style="margin-top:10px"><b>Make more</b> <span class="muted small">(more days, bigger grocery amounts)</span><div class="row" style="margin-top:6px">${[1, 2, 3, 4].map(x => `<button type="button" class="${(cur.b.mult || 1) === x ? '' : 'ghost'} tiny" data-mult="${x}">${x === 1 ? 'Single' : x === 2 ? 'Double' : x === 3 ? 'Triple' : 'Quadruple'}</button>`).join('')}</div></div>` : ''}<div class="row" style="margin-top:12px">${cur ? '<button type="button" class="ghost" data-clear="1">Clear this meal</button>' : ''}<button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
+    m.innerHTML = `<div class="modal-card"><h3>${esc(tripLabel(date, date))}</h3>${cur ? swapNotes(p, Object.assign({ date: cur.b.date, rid: cur.b.rid }, {})).map(x => '<p class="muted small" style="margin:0 0 6px">' + esc(x) + '</p>').join('') : ''}<input type="search" id="plq" placeholder="Search dinners" style="margin-bottom:8px"><div class="chips modal-list" id="pllist">${list('')}</div>${cur ? `<div style="margin-top:10px"><b>Make more</b> <span class="muted small">(more days, bigger grocery amounts)</span><div class="row" style="margin-top:6px">${[1, 2, 3, 4].map(x => `<button type="button" class="${(cur.b.mult || 1) === x ? '' : 'ghost'} tiny" data-mult="${x}">${x === 1 ? 'Single' : x === 2 ? 'Double' : x === 3 ? 'Triple' : 'Quadruple'}</button>`).join('')}</div></div>` : ''}<div class="row" style="margin-top:12px">${cur ? '<button type="button" class="ghost" data-clear="1">Clear this meal</button>' : ''}<button type="button" class="ghost" data-close="1">Cancel</button></div></div>`;
     m.addEventListener('input', e => { if (e.target.id === 'plq') m.querySelector('#pllist').innerHTML = list(e.target.value.trim().toLowerCase()); });
     m.addEventListener('click', e => {
       e.stopPropagation();
